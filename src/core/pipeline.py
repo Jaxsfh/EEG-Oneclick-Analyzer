@@ -12,9 +12,12 @@ from typing import Any
 
 import mne
 
+from analysis.erp import run as run_erp
+from analysis.spectrum import run as run_spectrum
 from core.config import load_config, snapshot
 from core.step_record import StepRecord
 from healthcheck.checks import run as run_healthcheck
+from metrics.rating import run as run_metrics
 from preprocess.bads import run_detect, run_interpolate
 from preprocess.epoch import run_epoch
 from preprocess.filters import run_bandpass, run_notch
@@ -30,6 +33,7 @@ class PipelineResult:
     summary: dict[str, Any]
     records: list[StepRecord] = field(default_factory=list)
     config_snapshot: dict[str, Any] = field(default_factory=dict)
+    analysis: dict[str, Any] = field(default_factory=dict)
 
     def record(self, step_id: str) -> StepRecord:
         for item in self.records:
@@ -68,7 +72,11 @@ def run_pipeline(
         summary, hc_record = _summarize_epoched(raw, meta, frozen)
         records.append(hc_record)
         records.extend(_skipped_chain_for_epoched(raw, frozen))
-        return PipelineResult(raw, meta, summary, records, frozen)
+        analysis_records, analysis = _run_analysis(
+            raw, frozen, meta, figures_dir, start_order=12, prior_records=records
+        )
+        records.extend(analysis_records)
+        return PipelineResult(raw, meta, summary, records, frozen, analysis)
     meta = {**meta, "preprocess_quality_assessable": True, "epoched_limitation_note": None}
 
     summary, hc_record = run_healthcheck(raw, meta, frozen, order=2)
@@ -99,8 +107,33 @@ def run_pipeline(
     records.append(apply_record)
     data, epoch_record = run_epoch(raw, frozen, order=11, meta=meta)
     records.append(epoch_record)
+    analysis_records, analysis = _run_analysis(
+        data, frozen, meta, figures_dir, start_order=12, prior_records=records
+    )
+    records.extend(analysis_records)
 
-    return PipelineResult(data, meta, summary, records, frozen)
+    return PipelineResult(data, meta, summary, records, frozen, analysis)
+
+
+def _run_analysis(
+    data: Any,
+    config: dict[str, Any],
+    meta: dict[str, Any],
+    figures_dir: str | Path | None,
+    start_order: int,
+    prior_records: list[StepRecord],
+) -> tuple[list[StepRecord], dict[str, Any]]:
+    """S12 频谱 / S13 ERP / S14 指标评级。Raw 与 Epochs 均支持（OI-24）。"""
+    spectrum_result, spectrum_record = run_spectrum(
+        data, config, order=start_order, meta=meta, figures_dir=figures_dir
+    )
+    erp_result, erp_record = run_erp(data, config, order=start_order + 1, meta=meta)
+    all_records = prior_records + [spectrum_record, erp_record]
+    metrics_result, metrics_record = run_metrics(all_records, config, order=start_order + 2)
+    return (
+        [spectrum_record, erp_record, metrics_record],
+        {"spectrum": spectrum_result, "erp": erp_result, "metrics": metrics_result},
+    )
 
 
 def _skipped_chain_for_epoched(

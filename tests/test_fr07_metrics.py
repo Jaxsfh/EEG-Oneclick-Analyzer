@@ -1,0 +1,96 @@
+"""FR-07 质量指标与红黄绿评级。规范：specs/03-validation.md 第 1 节。"""
+
+from __future__ import annotations
+
+import pytest
+
+from metrics.rating import METRIC_REGISTRY, RATINGS, build_table, rate_value
+
+EXPECTED_IDS = [
+    "M-HC-01", "M-HC-02", "M-HC-03", "M-HC-04",
+    "M-FIL-01", "M-FIL-02", "M-BAD-01",
+    "M-ICA-01", "M-ICA-02", "M-ICA-03", "M-ICA-04", "M-ICA-05",
+    "M-EPO-01", "M-EPO-02",
+    "M-PSD-01", "M-PSD-02",
+    "M-ERP-01", "M-ERP-02",
+]
+
+
+def test_fr07_metrics_cover_all_steps(eeglab_pipeline):
+    metrics = eeglab_pipeline.analysis["metrics"]
+    assert metrics["coverage_complete"] is True
+    assert metrics["missing_metrics"] == []
+    assert metrics["n_metrics"] == 18
+    assert [row["metric_id"] for row in metrics["table"]] == EXPECTED_IDS
+    assert set(METRIC_REGISTRY) == set(EXPECTED_IDS)
+
+
+def test_fr07_every_row_shows_value_threshold_rating(eeglab_pipeline):
+    for row in eeglab_pipeline.analysis["metrics"]["table"]:
+        assert "value" in row
+        assert "thresholds" in row
+        assert row["rating"] in RATINGS
+        assert row["configurable"] is True
+        assert row["calibration_note"]
+        assert row["unit"]
+        assert row["step_id"]
+
+
+def test_fr07_no_single_blackbox_score(eeglab_pipeline):
+    metrics = eeglab_pipeline.analysis["metrics"]
+    assert metrics["has_single_total_score"] is False
+    for row in metrics["table"]:
+        assert "total_score" not in row
+    assert "total_score" not in metrics
+
+
+def test_fr07_unavailable_metric_not_faked(eeglab_pipeline):
+    rows = {row["metric_id"]: row for row in eeglab_pipeline.analysis["metrics"]["table"]}
+    bad = rows["M-BAD-01"]
+    assert bad["value"] is None
+    assert bad["rating"] == "unavailable"
+    assert bad["unavailable_reason"]
+
+
+def test_fr07_rag_rating_boundaries():
+    higher = {"direction": "higher", "green": 0.90, "yellow": 0.75}
+    assert rate_value(0.95, higher) == "green"
+    assert rate_value(0.90, higher) == "green"
+    assert rate_value(0.80, higher) == "yellow"
+    assert rate_value(0.75, higher) == "yellow"
+    assert rate_value(0.50, higher) == "red"
+    lower = {"direction": "lower", "green": 0.10, "yellow": 0.25}
+    assert rate_value(0.05, lower) == "green"
+    assert rate_value(0.20, lower) == "yellow"
+    assert rate_value(0.40, lower) == "red"
+    assert rate_value(None, higher) == "unavailable"
+    assert rate_value(3, None) == "info"
+
+
+def test_fr07_informational_metrics_not_rated(eeglab_pipeline):
+    rows = {row["metric_id"]: row for row in eeglab_pipeline.analysis["metrics"]["table"]}
+    for metric_id in ("M-ICA-01", "M-ICA-04", "M-EPO-02"):
+        assert rows[metric_id]["rating"] == "info"
+        assert rows[metric_id]["thresholds"] is None
+
+
+def test_fr07_thresholds_flagged_uncalibrated(eeglab_pipeline):
+    for row in eeglab_pipeline.analysis["metrics"]["table"]:
+        assert row["calibrated"] is False
+        assert "未校准" in row["calibration_note"]
+
+
+def test_fr07_m_hc_01_comes_from_interpolation_caliber(eeglab_pipeline):
+    """OI-25：M-HC-01 必须取自 S05「用于插值的坏道」，不是 S02 初筛。"""
+    rows = {row["metric_id"]: row for row in eeglab_pipeline.analysis["metrics"]["table"]}
+    assert rows["M-HC-01"]["step_id"] == "S05_bads_detect"
+    detect = eeglab_pipeline.record("S05_bads_detect").metrics_after
+    assert rows["M-HC-01"]["value"] == detect["M-HC-01"]
+
+
+def test_fr07_coverage_on_physionet(physionet_pipeline):
+    metrics = physionet_pipeline.analysis["metrics"]
+    assert metrics["coverage_complete"] is True
+    rows = {row["metric_id"]: row for row in metrics["table"]}
+    assert rows["M-ICA-04"]["rating"] == "unavailable"
+    assert rows["M-ICA-03"]["value"] is not None

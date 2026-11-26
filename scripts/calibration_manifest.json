@@ -1,0 +1,34 @@
+{
+  "files": {
+    "data/raw/physionet_eegmmidb/S001R01.edf": {
+      "local_path": "data/raw/physionet_eegmmidb/S001R01.edf",
+      "sha256": "4743b736131a7e147c150e8b37711029b6cda5e356c4b3e8261a03cdcaaf8b0c",
+      "size_bytes": 1275936,
+      "url": "https://physionet.org/files/eegmmidb/1.0.0/S001/S001R01.edf"
+    },
+    "data/raw/physionet_eegmmidb/S001R04.edf": {
+      "local_path": "data/raw/physionet_eegmmidb/S001R04.edf",
+      "sha256": "3d161f88e1c00632585287d2ce584c2bc0f08862438eb255ea8723e00fac693d",
+      "size_bytes": 2596896,
+      "url": "https://physionet.org/files/eegmmidb/1.0.0/S001/S001R04.edf"
+    },
+    "data/raw/physionet_eegmmidb/S002R01.edf": {
+      "downloaded_at": "2026-11-26T12:21:51Z",
+      "local_path": "data/raw/physionet_eegmmidb/S002R01.edf",
+      "run": "R01",
+      "sha256": "d542689b31c977838f20b1a2062865b98ecf10a7e9702f56f101000d47f2ec68",
+      "size_bytes": 1275936,
+      "subject": "S002",
+      "url": "https://physionet.org/files/eegmmidb/1.0.0/S002/S002R01.edf"
+    },
+    "data/raw/physionet_eegmmidb/S002R04.edf": {
+      "downloaded_at": "2026-11-26T12:21:55Z",
+      "local_path": "data/raw/physionet_eegmmidb/S002R04.edf",
+      "run": "R04",
+      "sha256": "fcd37831378c411d50c223d97ffbc00949be2271d093f1d8e56bbe7c02bd1539",
+      "size_bytes": 2555616,
+      "subject": "S002",
+      "url": "https://physionet.org/files/eegmmidb/1.0.0/S002/S002R04.edf"
+    }
+  }
+}

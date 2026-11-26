@@ -31,7 +31,9 @@ STEP_IDS = [
     "S01_read", "S02_healthcheck", "S03_notch", "S04_bandpass",
     "S05_bads_detect", "S06_bads_interpolate", "S07_rereference",
     "S08_ica_fit", "S09_ica_classify", "S10_ica_apply", "S11_epoch",
+    "S12_spectrum", "S13_erp", "S14_metrics",
 ]
+PREPROCESS_IDS = STEP_IDS[:11]
 
 
 @pytest.mark.parametrize("fixture_name", ["eeglab_pipeline", "physionet_pipeline"])
@@ -212,10 +214,11 @@ def test_fr03_skip_epoch_when_already_epoched(epoched_set, default_config):
 def test_fr03_epoched_input_skips_whole_preprocess_chain(epoched_set, default_config):
     """OI-24 裁决：已分段输入只读取+体检+分析，S03~S11 全部不执行。"""
     result = run_pipeline(epoched_set, default_config)
-    executed = [r.step_id for r in result.records if r.status != "skipped"]
-    assert executed == ["S01_read", "S02_healthcheck"]
-    for step_id in STEP_IDS[2:]:
+    for step_id in PREPROCESS_IDS[2:]:
         assert result.record(step_id).status == "skipped"
+    assert result.record("S01_read").status != "skipped"
+    assert result.record("S02_healthcheck").status != "skipped"
+    assert result.record("S12_spectrum").status != "skipped"
     assert result.meta["preprocess_quality_assessable"] is False
     assert "无法评价其预处理质量" in result.meta["epoched_limitation_note"]
 
