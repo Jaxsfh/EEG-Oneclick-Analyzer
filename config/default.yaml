@@ -49,7 +49,7 @@ preprocess:
     tmin: -0.2            # 占位，未校准
     tmax: 0.8             # 占位，未校准
     baseline: [-0.2, 0.0] # 占位，未校准
-    reject_peak_to_peak_uv: 250  # 已校准（阶段1）：PhysioNet S001R04 实测 per-epoch 最大峰峰值第90百分位 250.8 uV；EEGLAB 同阈值保留率 100%
+    reject_peak_to_peak_uv: 250  # 临时值：单记录校准，待扩样。依据 PhysioNet S001R04 实测 per-epoch 最大峰峰值第90百分位 250.8 uV；EEGLAB 同阈值保留率 100%
     event_id: null        # 由数据集事件类型决定，阶段 1 校准
 
 spectrum:
@@ -64,10 +64,12 @@ spectrum:
     beta: [12.0, 30.0]
     gamma: [30.0, 40.0]   # 受 40 Hz 低通截断，报告必须注明
   bandpass_preservation_range: [2.0, 38.0]  # 占位（M-FIL-02 通带口径）
-  specparam:
+  spectral_param:              # OI-08 已裁决：后端 fooof 1.1.1，经 src/analysis/spectral_param.py 适配器
     enabled: true
+    backend: "fooof"
     peak_threshold: 2.0   # 占位，未校准
     max_n_peaks: 6        # 占位，未校准
+    peak_width_limits: [1.0, 12.0]  # 占位，未校准
     alpha_peak_search: [8.0, 12.0]
 
 erp:
@@ -88,14 +90,15 @@ metrics:
     M-FIL-02: {direction: higher, green: 0.95, yellow: 0.85}
     M-BAD-01: {direction: higher, green: 0.60, yellow: 0.30}
     M-ICA-02: {direction: higher, green: 0.80, yellow: 0.60}
-    M-ICA-03: {direction: higher, green: 0.20, yellow: 0.05}
-    M-ICA-04: {direction: higher, green: 0.70, yellow: 0.50}
+    M-ICA-03: {direction: higher, green: 0.20, yellow: 0.05}   # 前额通道方差下降比（OI-23 方差口径）
+    M-ICA-05: {direction: higher, green: 0.70, yellow: 0.50}   # 剩余方差保留率（原 M-ICA-04 顺延）
     M-EPO-01: {direction: higher, green: 0.80, yellow: 0.60}
     M-PSD-01: {direction: higher, green: 0.90, yellow: 0.75}
     M-PSD-02: {direction: higher, green: 3.0, yellow: 1.0}
     M-ERP-01: {direction: higher, green: 0.70, yellow: 0.40}
     M-ERP-02: {direction: lower, green: 1.0, yellow: 2.0}
-  informational: ["M-ICA-01", "M-EPO-02"]   # 信息项，不评级
+  informational: ["M-ICA-01", "M-ICA-04", "M-EPO-02"]   # 信息项，不评级（M-ICA-04 量纲依赖数据尺度）
+  # M-HC-01 坏道比例：口径为「用于插值的坏道」，在 S05 取值并评级；S02「原始数据初筛」不评级（OI-25）
   uncalibrated: true      # 校准完成后逐项改为 false 并在规范注明依据
 
 interpret:

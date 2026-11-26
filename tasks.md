@@ -84,8 +84,17 @@
 - [x] NFR-03 同输入同配置两次运行一致（`test_fr03_reproducible_two_runs`，比对哈希+指标+参数）
 - [x] 默认参数校准实测：`scripts/calibrate_defaults.py` → `outputs/calibration_stage1.json`；依据写回 02-pipeline.md 第 8 节
 - [x] `reject_peak_to_peak_uv` 由占位 150 校准为 250（依据：实测第 90 百分位 250.8 µV）
-- [ ] **降级项**：已分段输入（Epochs）的 S03~S11 整链跳过，预处理未实现 — OI-24，待裁决
-- [ ] **待裁决**：M-ICA-03 指标定义缺陷（OI-23）、体检与滤波后坏道口径（OI-25）
+- [x] **OI-24 已裁决落地**：已分段输入只读取+体检+分析，S03~S11 整链不预处理；meta 带 `preprocess_quality_assessable=False` 与强制局限注明；阶段 2 频谱/ERP 须支持 Epochs
+- [x] **OI-23 已裁决落地**：M-ICA-03 改前额方差下降比、新增 M-ICA-04 被剔除的 EOG 相关方差、M-ICA-05 剩余方差保留率；无 EOG 时强制注明「前额方差下降不能区分眼电与脑活动」
+- [x] **OI-25 已裁决落地**：坏道两口径改名「原始数据初筛」（S02，不评级）/「用于插值的坏道」（S05，评级），M-HC-01 移到 S05
+- [x] **OI-08 已裁决落地**：fooof 1.1.1 实测可用（r²=0.9842），适配器 `src/analysis/spectral_param.py` + 4 项测试
+- [x] **OI-26 已裁决落地**：`requirements.in` 钉住 `mne==1.13.2`
+- [x] **OI-03 / OI-04 已裁决写入规范**：gamma 30–40 Hz；报告支持没有 ERP 部分（阶段 3 实现）
+- [x] reject 250 标注「临时值：单记录校准，待扩样」
+- [x] git init + 基线提交（fcbabe3），此后按需求编号小步提交
+- [x] 裁决后重跑校准与全量测试 — **68 passed**，证据 `outputs/calibration_stage1.json`
+- [ ] **待用户确认**：specparam 已被 fooof 取代但仍安装在环境中且未使用，是否移除
+- [ ] **待裁决**：OI-01、06、11、12、14、15、17、22
 
 ## 阶段 2：频谱、ERP、质量指标、半合成验证（FR-04, FR-05, FR-07）
 

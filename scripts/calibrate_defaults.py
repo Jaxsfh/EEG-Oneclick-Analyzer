@@ -29,7 +29,7 @@ DATASETS = {
 METRIC_KEYS = [
     "M-HC-01", "M-HC-02", "M-HC-03", "M-HC-04",
     "M-FIL-01", "M-FIL-02", "M-BAD-01",
-    "M-ICA-01", "M-ICA-03", "M-ICA-04", "M-EPO-01",
+    "M-ICA-01", "M-ICA-03", "M-ICA-04", "M-ICA-05", "M-EPO-01",
 ]
 
 
@@ -62,10 +62,10 @@ def main() -> int:
                 "sfreq": result.summary["sfreq"],
                 "duration_s": result.summary["duration_s"],
                 "n_events": result.summary["n_events"],
-                "bad_channels_healthcheck": result.summary["bad_channels"],
+                "raw_screen_channels": result.summary["raw_screen_channels"],
                 "effective_duration_s": result.summary["effective_duration_s"],
             },
-            "bads_after_filter": result.record("S05_bads_detect").metrics_after["bad_channels"],
+            "bads_for_interpolation": result.record("S05_bads_detect").metrics_after["bads_for_interpolation"],
             "ic_method": classify.metrics_after["method"],
             "ic_rejected": classify.metrics_after["M-ICA-02"],
             "epoch_retention": epoch.metrics_after.get("M-EPO-01"),
@@ -75,6 +75,11 @@ def main() -> int:
                 apply_record.metrics_after.get("eog_projected_variance_before"),
                 apply_record.metrics_after.get("eog_projected_variance_after"),
             ],
+            "frontal_variance": [
+                apply_record.metrics_after.get("frontal_variance_before"),
+                apply_record.metrics_after.get("frontal_variance_after"),
+            ],
+            "no_eog_limitation_note": apply_record.metrics_after.get("no_eog_limitation_note"),
         }
         report["datasets"][name] = entry  # type: ignore[index]
         print(f"[ok] {name}: {elapsed:.2f}s, {len(result.records)} records")

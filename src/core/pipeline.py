@@ -58,10 +58,18 @@ def run_pipeline(
     raw, meta, read_record = load(path, frozen, order=1)
     records = [read_record]
     if not isinstance(raw, mne.io.BaseRaw):
+        meta = {
+            **meta,
+            "preprocess_quality_assessable": False,
+            "epoched_limitation_note": (
+                "输入已是分段数据，本工具未对其做预处理，因此无法评价其预处理质量。"
+            ),
+        }
         summary, hc_record = _summarize_epoched(raw, meta, frozen)
         records.append(hc_record)
         records.extend(_skipped_chain_for_epoched(raw, frozen))
         return PipelineResult(raw, meta, summary, records, frozen)
+    meta = {**meta, "preprocess_quality_assessable": True, "epoched_limitation_note": None}
 
     summary, hc_record = run_healthcheck(raw, meta, frozen, order=2)
     records.append(hc_record)
@@ -137,10 +145,11 @@ def _summarize_epoched(
             "duration_s": float(meta["duration_s"]),
             "n_events": int(meta["n_events"]),
             "event_types": dict(meta["event_types"]),
-            "flat_channels": [],
-            "noisy_channels": [],
-            "bad_channels": list(epochs.info["bads"]),
-            "bad_channel_ratio": len(epochs.info["bads"]) / max(1, len(epochs.ch_names)),
+            "raw_screen_kind": "原始数据初筛",
+            "raw_screen_flat_channels": [],
+            "raw_screen_noisy_channels": [],
+            "raw_screen_channels": list(epochs.info["bads"]),
+            "raw_screen_ratio": len(epochs.info["bads"]) / max(1, len(epochs.ch_names)),
             "max_variance_z": 0.0,
             "effective_duration_s": float(meta["duration_s"]),
             "montage_available": bool(meta["montage_available"]),
@@ -151,7 +160,7 @@ def _summarize_epoched(
             step_id="S02_healthcheck", order=2, name="数据体检", requirement="FR-02",
             params={"input_is_epoched": True}, status="degraded",
             reason="输入已是分段数据，体检按 epochs 口径输出，连续数据判据不适用。",
-            metrics_after={"M-HC-01": summary["bad_channel_ratio"]},
+            metrics_after={"raw_screen_ratio": summary["raw_screen_ratio"]},
             duration_s=timer.elapsed, input_hash=fingerprint(epochs),
             output_hash=fingerprint(epochs), software=software_versions(),
         )

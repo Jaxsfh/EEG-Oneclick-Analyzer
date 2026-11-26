@@ -15,8 +15,8 @@ from core.figures import save_comparison
 from core.step_record import StepRecord, Timer, fingerprint, software_versions
 from metrics.values import (
     eog_projected_variance,
-    frontal_eog_correlation,
     frontal_variance,
+    variance_reduction_ratio,
     variance_retention,
 )
 from preprocess.ica.classify import choose_method, classify_iclabel, classify_rule
@@ -155,20 +155,21 @@ def run_apply(
             record.duration_s = timer.elapsed
             return working, record
         rejected = list(classification["rejected"])
-        corr_before = frontal_eog_correlation(raw, list(meta["eog_channels"]))
         if rejected:
             ica.apply(working, exclude=rejected, verbose="ERROR")
-        corr_after = frontal_eog_correlation(working, list(meta["eog_channels"]))
-        delta = (
-            corr_before - corr_after
-            if corr_before is not None and corr_after is not None
+        eog_channels = list(meta["eog_channels"])
+        has_real_eog = bool(eog_channels)
+        frontal_var_before = frontal_variance(raw)
+        frontal_var_after = frontal_variance(working)
+        projected_before = eog_projected_variance(raw, eog_channels)
+        projected_after = eog_projected_variance(working, eog_channels)
+        reduction_ratio = variance_reduction_ratio(frontal_var_before, frontal_var_after)
+        eog_variance_removed = (
+            projected_before - projected_after
+            if projected_before is not None and projected_after is not None
             else None
         )
         retention = variance_retention(raw, working)
-        projected_before = eog_projected_variance(raw, list(meta["eog_channels"]))
-        projected_after = eog_projected_variance(working, list(meta["eog_channels"]))
-        frontal_var_before = frontal_variance(raw)
-        frontal_var_after = frontal_variance(working)
         figures = save_comparison(raw, working, "S10_ica_apply", figures_dir, "ICA 剔除前后")
         record = StepRecord(
             step_id="S10_ica_apply", order=order, name="ICA 剔除应用",
@@ -177,27 +178,28 @@ def run_apply(
             status="ok",
             reason=(
                 f"已剔除 {len(rejected)} 个成分（{classification['method']}）；"
-                "眼电相关口径见 M-ICA-03，代理时报告须注明。"
+                "伪迹去除量用方差/功率口径（M-ICA-03/04），不用相关系数。"
             ),
             metrics_before={
-                "M-ICA-03": corr_before,
-                "eog_reference_kind": classification.get("eog_reference_kind", "real_eog"
-                    if meta["eog_channels"] else "frontal_proxy"),
+                "frontal_variance": frontal_var_before,
+                "eog_projected_variance": projected_before,
+                "has_real_eog": has_real_eog,
             },
             metrics_after={
                 "M-ICA-01": len(rejected),
                 "M-ICA-02": classification["rejected_detail"],
-                "M-ICA-03": delta,
-                "M-ICA-04": retention,
-                "frontal_eog_corr_before": corr_before,
-                "frontal_eog_corr_after": corr_after,
-                "eog_projected_variance_before": projected_before,
-                "eog_projected_variance_after": projected_after,
+                "M-ICA-03": reduction_ratio,
+                "M-ICA-04": eog_variance_removed,
+                "M-ICA-05": retention,
                 "frontal_variance_before": frontal_var_before,
                 "frontal_variance_after": frontal_var_after,
-                "M-ICA-03_unavailable_reason": (
-                    None if delta is not None
-                    else "无独立 EOG 通道；前额代理与目标同源会使相关系数恒为 1，故 M-ICA-03 标为不可用，改看 frontal_variance 诊断量。"
+                "eog_projected_variance_before": projected_before,
+                "eog_projected_variance_after": projected_after,
+                "no_eog_limitation_note": (
+                    None if has_real_eog else "前额方差下降不能区分眼电与脑活动"
+                ),
+                "M-ICA-04_unavailable_reason": (
+                    None if has_real_eog else "无独立 EOG 通道，被剔除的 EOG 相关方差不可算。"
                 ),
             },
             figures=figures,

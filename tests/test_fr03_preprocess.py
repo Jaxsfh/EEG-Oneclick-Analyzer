@@ -114,14 +114,38 @@ def test_fr03_rereference_average(eeglab_raw, default_config):
 
 
 def test_fr03_ica_artifact_removal(eeglab_pipeline):
-    apply_record = eeglab_pipeline.record("S10_ica_apply")
-    metrics = apply_record.metrics_after
-    assert "M-ICA-01" in metrics and "M-ICA-02" in metrics
-    assert "M-ICA-03" in metrics and "M-ICA-04" in metrics
+    """OI-23 裁决：方差/功率口径。EEGLAB 有真实 EOG，M-ICA-04 可算。"""
+    metrics = eeglab_pipeline.record("S10_ica_apply").metrics_after
+    for key in ("M-ICA-01", "M-ICA-02", "M-ICA-03", "M-ICA-04", "M-ICA-05"):
+        assert key in metrics
+    assert metrics["M-ICA-03"] is not None
+    assert 0.0 <= metrics["M-ICA-03"] <= 1.0
     assert metrics["M-ICA-04"] is not None
-    assert 0.0 < metrics["M-ICA-04"] <= 1.5
-    assert "eog_projected_variance_before" in metrics
-    assert "eog_projected_variance_after" in metrics
+    assert metrics["M-ICA-05"] is not None
+    assert 0.0 < metrics["M-ICA-05"] <= 1.5
+    for key in (
+        "frontal_variance_before", "frontal_variance_after",
+        "eog_projected_variance_before", "eog_projected_variance_after",
+    ):
+        assert key in metrics
+
+
+def test_fr03_ica_variance_caliber_not_correlation(eeglab_pipeline):
+    """相关系数口径已废弃：剔除后方差下降比应为正，不得出现旧口径的负值。"""
+    metrics = eeglab_pipeline.record("S10_ica_apply").metrics_after
+    assert metrics["frontal_variance_after"] < metrics["frontal_variance_before"]
+    assert metrics["M-ICA-03"] > 0.0
+    assert "frontal_eog_corr_before" not in metrics
+
+
+def test_fr03_ica_no_eog_marks_limitation(physionet_pipeline):
+    """OI-23 裁决：无 EOG 时 M-ICA-04 不可用，且必须给出强制局限说明。"""
+    assert physionet_pipeline.meta["eog_channels"] == []
+    metrics = physionet_pipeline.record("S10_ica_apply").metrics_after
+    assert metrics["M-ICA-04"] is None
+    assert metrics["M-ICA-03"] is not None
+    note = metrics["no_eog_limitation_note"]
+    assert note == "前额方差下降不能区分眼电与脑活动"
 
 
 def test_fr03_ica_fallback_without_montage(eeglab_raw, default_config):
@@ -183,6 +207,17 @@ def test_fr03_skip_epoch_when_already_epoched(epoched_set, default_config):
     result = run_pipeline(epoched_set, default_config)
     assert result.record("S11_epoch").status == "skipped"
     assert "已是分段数据" in result.record("S11_epoch").reason
+
+
+def test_fr03_epoched_input_skips_whole_preprocess_chain(epoched_set, default_config):
+    """OI-24 裁决：已分段输入只读取+体检+分析，S03~S11 全部不执行。"""
+    result = run_pipeline(epoched_set, default_config)
+    executed = [r.step_id for r in result.records if r.status != "skipped"]
+    assert executed == ["S01_read", "S02_healthcheck"]
+    for step_id in STEP_IDS[2:]:
+        assert result.record(step_id).status == "skipped"
+    assert result.meta["preprocess_quality_assessable"] is False
+    assert "无法评价其预处理质量" in result.meta["epoched_limitation_note"]
 
 
 def test_fr03_expert_mode_param_override(short_edf):

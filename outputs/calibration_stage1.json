@@ -2,19 +2,19 @@
   "config_seed": 42,
   "datasets": {
     "physionet_S001R01": {
-      "total_duration_s": 6.821,
+      "total_duration_s": 8.322,
       "step_durations_s": {
-        "S01_read": 0.191,
-        "S02_healthcheck": 0.024,
-        "S03_notch": 0.226,
-        "S04_bandpass": 0.095,
-        "S05_bads_detect": 0.184,
-        "S06_bads_interpolate": 0.03,
-        "S07_rereference": 0.029,
-        "S08_ica_fit": 5.194,
-        "S09_ica_classify": 0.801,
-        "S10_ica_apply": 0.026,
-        "S11_epoch": 0.016
+        "S01_read": 0.216,
+        "S02_healthcheck": 0.029,
+        "S03_notch": 0.263,
+        "S04_bandpass": 0.109,
+        "S05_bads_detect": 0.18,
+        "S06_bads_interpolate": 0.037,
+        "S07_rereference": 0.042,
+        "S08_ica_fit": 6.611,
+        "S09_ica_classify": 0.783,
+        "S10_ica_apply": 0.027,
+        "S11_epoch": 0.018
       },
       "step_status": {
         "S01_read": "ok",
@@ -30,16 +30,17 @@
         "S11_epoch": "ok"
       },
       "metrics": {
-        "M-HC-01": 0.03125,
         "M-HC-02": 0,
         "M-HC-03": 3.7151096430563335,
         "M-HC-04": 61.0,
         "M-FIL-01": 35.525451395662266,
         "M-FIL-02": 0.9999883681400052,
+        "M-HC-01": 0.03125,
         "M-BAD-01": 0.9551217913628021,
         "M-ICA-01": 2,
-        "M-ICA-03": null,
-        "M-ICA-04": 0.5700039033782633,
+        "M-ICA-03": 0.8564474534950384,
+        "M-ICA-04": null,
+        "M-ICA-05": 0.5700039033782633,
         "M-EPO-01": 0.0
       },
       "summary": {
@@ -47,13 +48,13 @@
         "sfreq": 160.0,
         "duration_s": 60.99375,
         "n_events": 1,
-        "bad_channels_healthcheck": [
+        "raw_screen_channels": [
           "Fp1",
           "Fp2"
         ],
         "effective_duration_s": 61.0
       },
-      "bads_after_filter": [
+      "bads_for_interpolation": [
         "Fp1",
         "Fp2"
       ],
@@ -81,22 +82,27 @@
       "eog_projected_variance": [
         null,
         null
-      ]
+      ],
+      "frontal_variance": [
+        2.5835265844487735e-09,
+        3.7087182016088707e-10
+      ],
+      "no_eog_limitation_note": "前额方差下降不能区分眼电与脑活动"
     },
     "physionet_S001R04": {
-      "total_duration_s": 12.151,
+      "total_duration_s": 13.655,
       "step_durations_s": {
-        "S01_read": 0.026,
-        "S02_healthcheck": 0.046,
-        "S03_notch": 0.06,
-        "S04_bandpass": 0.131,
-        "S05_bads_detect": 0.289,
-        "S06_bads_interpolate": 0.037,
-        "S07_rereference": 0.03,
-        "S08_ica_fit": 10.756,
-        "S09_ica_classify": 0.694,
-        "S10_ica_apply": 0.048,
-        "S11_epoch": 0.022
+        "S01_read": 0.027,
+        "S02_healthcheck": 0.045,
+        "S03_notch": 0.059,
+        "S04_bandpass": 0.135,
+        "S05_bads_detect": 0.281,
+        "S06_bads_interpolate": 0.039,
+        "S07_rereference": 0.033,
+        "S08_ica_fit": 12.247,
+        "S09_ica_classify": 0.706,
+        "S10_ica_apply": 0.049,
+        "S11_epoch": 0.023
       },
       "step_status": {
         "S01_read": "ok",
@@ -112,16 +118,17 @@
         "S11_epoch": "ok"
       },
       "metrics": {
-        "M-HC-01": 0.03125,
         "M-HC-02": 0,
         "M-HC-03": 3.5821989565304024,
         "M-HC-04": 125.0,
         "M-FIL-01": 36.93166183393367,
         "M-FIL-02": 0.9999906562409455,
+        "M-HC-01": 0.015625,
         "M-BAD-01": 0.9474455304837994,
         "M-ICA-01": 2,
-        "M-ICA-03": null,
-        "M-ICA-04": 0.7412888257931718,
+        "M-ICA-03": 0.7705322695535778,
+        "M-ICA-04": null,
+        "M-ICA-05": 0.7412888257931718,
         "M-EPO-01": 0.8666666666666667
       },
       "summary": {
@@ -129,13 +136,13 @@
         "sfreq": 160.0,
         "duration_s": 124.99375,
         "n_events": 30,
-        "bad_channels_healthcheck": [
+        "raw_screen_channels": [
           "AF7",
           "Fp1"
         ],
         "effective_duration_s": 125.0
       },
-      "bads_after_filter": [
+      "bads_for_interpolation": [
         "Fp1"
       ],
       "ic_method": "iclabel",
@@ -164,21 +171,26 @@
       "eog_projected_variance": [
         null,
         null
-      ]
+      ],
+      "frontal_variance": [
+        1.6646513841707962e-09,
+        3.81983775110168e-10
+      ],
+      "no_eog_limitation_note": "前额方差下降不能区分眼电与脑活动"
     },
     "eeglab_sample": {
-      "total_duration_s": 4.488,
+      "total_duration_s": 3.972,
       "step_durations_s": {
         "S01_read": 0.058,
-        "S02_healthcheck": 0.041,
-        "S03_notch": 0.041,
-        "S04_bandpass": 0.119,
-        "S05_bads_detect": 0.131,
+        "S02_healthcheck": 0.036,
+        "S03_notch": 0.037,
+        "S04_bandpass": 0.103,
+        "S05_bads_detect": 0.117,
         "S06_bads_interpolate": 0.018,
-        "S07_rereference": 0.023,
-        "S08_ica_fit": 3.243,
-        "S09_ica_classify": 0.729,
-        "S10_ica_apply": 0.039,
+        "S07_rereference": 0.022,
+        "S08_ica_fit": 2.81,
+        "S09_ica_classify": 0.689,
+        "S10_ica_apply": 0.036,
         "S11_epoch": 0.037
       },
       "step_status": {
@@ -195,16 +207,17 @@
         "S11_epoch": "ok"
       },
       "metrics": {
-        "M-HC-01": 0.03333333333333333,
         "M-HC-02": 0,
         "M-HC-03": 3.9680525914568725,
         "M-HC-04": 238.0,
         "M-FIL-01": 32.189860515562714,
         "M-FIL-02": 0.9999957318006686,
+        "M-HC-01": 0.0,
         "M-BAD-01": null,
         "M-ICA-01": 1,
-        "M-ICA-03": -0.09377927735127112,
-        "M-ICA-04": 0.8863938061400595,
+        "M-ICA-03": 0.6665359491803339,
+        "M-ICA-04": 4.913185826264218e-13,
+        "M-ICA-05": 0.8863938061400595,
         "M-EPO-01": 1.0
       },
       "summary": {
@@ -212,12 +225,12 @@
         "sfreq": 128.0,
         "duration_s": 238.3046875,
         "n_events": 154,
-        "bad_channels_healthcheck": [
+        "raw_screen_channels": [
           "Fpz"
         ],
         "effective_duration_s": 238.0
       },
-      "bads_after_filter": [],
+      "bads_for_interpolation": [],
       "ic_method": "iclabel",
       "ic_rejected": [
         {
@@ -235,7 +248,12 @@
       "eog_projected_variance": [
         9.513981167628585e-12,
         9.022662585002163e-12
-      ]
+      ],
+      "frontal_variance": [
+        5.096594182192767e-10,
+        1.6995309413779434e-10
+      ],
+      "no_eog_limitation_note": null
     }
   }
 }

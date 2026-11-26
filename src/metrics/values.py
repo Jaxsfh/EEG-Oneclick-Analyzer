@@ -115,23 +115,11 @@ def eeg_reference_signal(raw: mne.io.BaseRaw, eog_channels: list[str]) -> tuple[
     return None, "unavailable"
 
 
-def frontal_eog_correlation(raw: mne.io.BaseRaw, eog_channels: list[str]) -> float | None:
-    """M-ICA-03：前额通道平均与**真实眼电参考**的相关。
-
-    无独立 EOG 时返回 None：前额代理与目标同源，相关系数恒为 1，差值恒为 0，
-    不构成有效指标（阶段 1 实测缺陷，OI-23）。此时改用 frontal_variance 诊断量。
-    """
-    if not eog_channels:
+def variance_reduction_ratio(before: float | None, after: float | None) -> float | None:
+    """M-ICA-03：方差下降比 = (前 − 后) / 前。OI-23 裁决后方差口径，取代相关系数差。"""
+    if before is None or after is None or before <= 0:
         return None
-    reference, kind = eeg_reference_signal(raw, eog_channels)
-    frontal = [ch for ch in eeg_names(raw) if ch.upper().startswith("FP")]
-    if reference is None or kind != "real_eog" or not frontal:
-        return None
-    picks = [raw.ch_names.index(ch) for ch in frontal]
-    frontal_mean = raw.get_data(picks=picks).mean(axis=0)
-    if frontal_mean.std() == 0 or reference.std() == 0:
-        return None
-    return float(np.corrcoef(frontal_mean, reference)[0, 1])
+    return (before - after) / before
 
 
 def frontal_variance(raw: mne.io.BaseRaw) -> float | None:
@@ -144,10 +132,10 @@ def frontal_variance(raw: mne.io.BaseRaw) -> float | None:
 
 
 def eog_projected_variance(raw: mne.io.BaseRaw, eog_channels: list[str]) -> float | None:
-    """诊断量（非 6.1 指标）：前额信号在眼电参考上的线性投影方差。
+    """M-ICA-04 的基础量：前额信号在**真实眼电参考**上的线性投影方差 = cov²/var(EOG)。
 
-    相关系数是尺度无关的，剔除无关方差会让 M-ICA-03 反而上升（阶段 1 实测，OI-23）。
-    本量补充反映眼电相关成分的**绝对功率**变化，供报告如实并列展示。
+    无独立 EOG 时返回 None（前额代理与目标同源，投影方差退化为前额方差本身，
+    不能区分眼电与脑活动）。OI-23 裁决。
     """
     reference, kind = eeg_reference_signal(raw, eog_channels)
     frontal = [ch for ch in eeg_names(raw) if ch.upper().startswith("FP")]

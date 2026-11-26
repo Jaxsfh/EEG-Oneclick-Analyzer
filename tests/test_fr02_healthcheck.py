@@ -11,9 +11,8 @@ from reading.loader import eeg_names, load
 
 REQUIRED_FIELDS = [
     "n_channels", "sfreq", "duration_s", "n_events", "event_types",
-    "flat_channels", "noisy_channels", "bad_channels", "bad_channel_ratio",
-    "max_variance_z", "effective_duration_s", "montage_available",
-    "is_epoched", "eog_channels",
+    "raw_screen_flat_channels", "raw_screen_noisy_channels", "raw_screen_channels",
+    "effective_duration_s", "montage_available", "is_epoched", "eog_channels",
 ]
 
 
@@ -24,8 +23,29 @@ def test_fr02_healthcheck_fields_complete(eeglab_raw, default_config):
     assert missing == []
     assert record.requirement == "FR-02"
     assert record.step_id == "S02_healthcheck"
-    for metric in ("M-HC-01", "M-HC-02", "M-HC-03", "M-HC-04"):
+    for metric in ("M-HC-02", "M-HC-03", "M-HC-04"):
         assert metric in record.metrics_after
+
+
+def test_fr02_raw_screen_not_rated(eeglab_raw, default_config):
+    """OI-25 裁决：体检是「原始数据初筛」，M-HC-01 不在此评级。"""
+    raw, meta = eeglab_raw
+    summary, record = run(raw, meta, default_config, order=2)
+    assert "M-HC-01" not in record.metrics_after
+    assert summary["raw_screen_kind"] == "原始数据初筛"
+
+
+def test_fr02_two_calibers_named_and_distinguished(eeglab_raw, default_config):
+    """OI-25 裁决：两口径并存且名称不同，只有「用于插值的坏道」进入评级。"""
+    from preprocess.bads import run_detect
+
+    raw, meta = eeglab_raw
+    summary, _ = run(raw, meta, default_config, order=2)
+    _, detect_record, bads = run_detect(raw, default_config, order=5)
+    assert detect_record.metrics_after["bads_kind"] == "用于插值的坏道"
+    assert "M-HC-01" in detect_record.metrics_after
+    assert summary["raw_screen_kind"] != detect_record.metrics_after["bads_kind"]
+    assert detect_record.metrics_after["bads_for_interpolation"] == bads
 
 
 def test_fr02_healthcheck_does_not_modify_data(eeglab_raw, default_config):

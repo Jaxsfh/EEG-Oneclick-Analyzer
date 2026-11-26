@@ -73,9 +73,10 @@ def run_detect(
             ),
             metrics_before={"M-HC-01": detection["bad_ratio"]},
             metrics_after={
-                "bad_channels": bads,
+                "bads_kind": "用于插值的坏道",
+                "bads_for_interpolation": bads,
+                "M-HC-01": len(bads) / max(1, len(eeg_names(raw))),
                 "n_bad": len(bads),
-                "bad_ratio": len(bads) / max(1, len(eeg_names(raw))),
                 "low_correlation_channels": low_corr,
             },
             duration_s=timer.elapsed,
