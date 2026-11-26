@@ -1,0 +1,333 @@
+# 01 需求规格（FR / NFR）
+
+版本 v1.2 ｜ 日期 2026-11-26 ｜ 来源：计划书 v0.2 第 4 节 ｜ 状态：已定稿，含待决冲突标注
+
+编号与优先级沿用计划书，不擅自改动。每条需求补充：输入、输出、边界情况、测试名、模块、阶段。
+标注含义：**占位** = 初始值待校准；**未验证** = 尚未实际运行验证；**待决** = 与计划书存在冲突，见 `specs/open-issues.md`，需用户裁决后才改规范。
+
+测试命名约定：`tests/test_<编号小写>_<主题>.py::test_<编号小写>_<场景>`。全部测试名登记在 `specs/traceability.md`，矩阵不得留空行。
+
+---
+
+## 1. 功能需求
+
+### FR-01 读取 EDF 与 SET 文件
+
+- **优先级**：P0 ｜ **阶段**：1 ｜ **模块**：`src/reading/` ｜ **规范细化**：02-pipeline.md 第 1 节
+- **验收标准（原文）**：PhysioNet EDF 和 EEGLAB 示例 SET 均可读取；不支持的格式给出明确提示。
+- **输入**：本地文件路径或上传字节流；扩展名 `.edf` / `.set`（SET 需同名 `.fdt` 伴随文件）。
+- **输出**：统一的数据对象（MNE `Raw` 或 `Epochs`）+ 读取元信息（格式、通道数、采样率、时长、是否已分段、事件数、电极位置是否可用）。
+- **边界情况**：
+  - 不支持的扩展名（.bdf / .vhdr / .fif / .txt）→ 明确提示支持的格式，不抛未处理异常。
+  - `.set` 缺少 `.fdt` → 提示缺失伴随文件。
+  - EDF 含 annotation 通道 → 转为事件，不混入 EEG 通道。
+  - SET 已是分段数据 → 标记 `is_epoched=True`，供 FR-03 跳过分段。
+  - 电极位置缺失 → **先按 02-pipeline.md 1.2 做通道名规范化**（去尾点 + 大小写不敏感匹配 standard_1020）；规范化后仍缺失才标 `montage_available=False`，供 FR-03 / FR-04 / FR-12 降级。
+  - 通道名带尾点或大小写不一致（PhysioNet 实测 `Fc5.`、`C3..`）→ 规范化并记录映射，不静默丢弃通道。
+  - SET 的 EOG 通道默认被读为 `eeg`（实测 EOG1/EOG2）→ 必须显式识别（`eog='auto'`），否则 M-ICA-03 误走代理路径。
+  - 文件损坏 / 截断 → 归 FR-11 处理。
+- **测试名**：
+  - `tests/test_fr01_io.py::test_fr01_read_physionet_edf`
+  - `tests/test_fr01_io.py::test_fr01_read_eeglab_set`
+  - `tests/test_fr01_io.py::test_fr01_unsupported_format_message`
+  - `tests/test_fr01_io.py::test_fr01_set_missing_fdt_message`
+  - `tests/test_fr01_io.py::test_fr01_epoched_set_flag`
+  - `tests/test_fr01_io.py::test_fr01_channel_name_normalization`
+  - `tests/test_fr01_io.py::test_fr01_montage_after_normalization`
+  - `tests/test_fr01_io.py::test_fr01_eog_channels_identified`
+- **状态**：未验证（阶段 1 实现）。数据源可达性已在阶段 0 实测，见 `scripts/fetch_test_data.py`。
+
+### FR-02 数据体检
+
+- **优先级**：P0 ｜ **阶段**：1 ｜ **模块**：`src/healthcheck/` ｜ **规范细化**：02-pipeline.md 第 2 节、03-validation.md 第 1.1 节
+- **验收标准（原文）**：上传后显示体检摘要，字段齐全。需求列明字段：通道数、采样率、时长、事件数、平坦或高噪声通道。
+- **输入**：FR-01 输出的数据对象 + `config.healthcheck` 阈值。
+- **输出**：体检摘要字典，必含字段：`n_channels`、`sfreq`、`duration_s`、`n_events`、`event_types`、`flat_channels`、`noisy_channels`（方差 z 分数）、`bad_channel_ratio`、`effective_duration_s`、`montage_available`、`is_epoched`。
+- **边界情况**：
+  - 0 通道或 0 采样率 → 拒绝并提示，不进入流水线。
+  - 全平坦数据 → `bad_channel_ratio=1.0`，后续步骤降级并说明。
+  - 无事件 → `n_events=0`，FR-05 置灰。
+  - 通道数 < 4 → 标记「通道过少」，影响 ICA 与拓扑图。
+  - 体检**只报告不修改数据**（坏道判定与插值在 FR-03，共用同一阈值函数，见 OI-05）。
+- **测试名**：
+  - `tests/test_fr02_healthcheck.py::test_fr02_healthcheck_fields_complete`
+  - `tests/test_fr02_healthcheck.py::test_fr02_detect_flat_channel`
+  - `tests/test_fr02_healthcheck.py::test_fr02_detect_noisy_channel`
+  - `tests/test_fr02_healthcheck.py::test_fr02_no_events_summary`
+- **状态**：未验证。
+
+### FR-03 预处理
+
+- **优先级**：P0 ｜ **阶段**：1 ｜ **模块**：`src/preprocess/` ｜ **规范细化**：02-pipeline.md 第 3 节
+- **验收标准（原文）**：默认配置下无需人工干预即可跑完；每步参数可在专家模式修改。子步骤：滤波与工频陷波、坏道检测与插值、重参考、ICA 去伪迹、分段。
+- **输入**：原始数据对象 + 体检摘要 + `config.preprocess`。
+- **输出**：处理后数据对象 + 每步一条「步骤记录」（schema 见 02-pipeline.md 第 0 节）。
+- **边界情况**：
+  - 无事件 → 跳过分段，`status=skipped` 并写明原因。
+  - SET 已分段 → 跳过分段（计划书 5.4 降级策略）。
+  - 电极位置缺失 → 坏道插值降级为「不插值，仅标记」，ICA 成分分类走规则法（FR-12）。
+  - 通道数不足以支撑 ICA → 跳过 ICA 并说明。
+  - 陷波频率 ≥ Nyquist → 自动禁用该陷波并说明（见 OI-01 关于 50 Hz 与 1–40 Hz 带通的顺序冲突）。
+  - 专家模式参数非法（如 l_freq ≥ h_freq）→ 校验失败并给可读提示，不静默纠正。
+- **测试名**：
+  - `tests/test_fr03_preprocess.py::test_fr03_default_pipeline_runs_unattended`
+  - `tests/test_fr03_preprocess.py::test_fr03_filter_and_notch`
+  - `tests/test_fr03_preprocess.py::test_fr03_bad_channel_interpolate`
+  - `tests/test_fr03_preprocess.py::test_fr03_rereference_average`
+  - `tests/test_fr03_preprocess.py::test_fr03_ica_artifact_removal`
+  - `tests/test_fr03_preprocess.py::test_fr03_epoching`
+  - `tests/test_fr03_preprocess.py::test_fr03_expert_mode_param_override`
+  - `tests/test_fr03_preprocess.py::test_fr03_skip_epoch_when_no_events`
+  - `tests/test_fr03_preprocess.py::test_fr03_skip_epoch_when_already_epoched`
+  - `tests/test_fr03_preprocess.py::test_fr03_invalid_param_rejected`
+- **状态**：未验证。ICA 成分分类默认 **ICLabel**，电极位置缺失或通道太少退回规则法（OI-02 已裁决，用户 2026-11-26）；ICLabel 默认路径在阶段 1 落地，FR-12 的并列对比留阶段 5。
+
+### FR-04 频谱分析
+
+- **优先级**：P0 ｜ **阶段**：2 ｜ **模块**：`src/analysis/spectrum.py` ｜ **规范细化**：02-pipeline.md 第 4 节
+- **验收标准（原文）**：输出图表和数值表，频段定义写入报告。需求列明：PSD、五个频段功率、频段拓扑图。
+- **输入**：预处理后数据 + `config.spectrum`（频段定义、Welch 参数、谱参数化设置）。
+- **输出**：PSD（通道 × 频率）、五频段绝对/相对功率表、频段拓扑图、1/f 拟合结果与拟合优度、谱峰清单；对应步骤记录。
+- **边界情况**：
+  - 电极位置缺失 → 拓扑图降级为「不可用」并说明，功率表仍输出。
+  - 频段上限超过低通截止 → 该频段标注「受滤波截断」，不报告虚假功率（见 OI-03：gamma 与 40 Hz 低通）。
+  - 数据过短导致 Welch 窗不足 → 降级窗长并记录。
+  - 1/f 拟合不收敛 → 拟合优度记为不可用，R-PSD-01 拒绝触发。
+- **测试名**：
+  - `tests/test_fr04_spectrum.py::test_fr04_psd_shape_and_values`
+  - `tests/test_fr04_spectrum.py::test_fr04_five_band_power_table`
+  - `tests/test_fr04_spectrum.py::test_fr04_band_topomap`
+  - `tests/test_fr04_spectrum.py::test_fr04_band_definitions_in_report`
+  - `tests/test_fr04_spectrum.py::test_fr04_topomap_unavailable_without_montage`
+- **状态**：未验证。频段定义为**占位**，待校准。
+
+### FR-05 ERP 分析
+
+- **优先级**：P1（原文）｜ **阶段**：2 ｜ **模块**：`src/analysis/erp.py` ｜ **规范细化**：02-pipeline.md 第 5 节
+- **验收标准（原文）**：有事件时输出；无事件时该步骤置灰并说明原因。需求列明：按条件平均、基线校正、峰值与潜伏期。
+- **输入**：分段后数据 + 事件条件映射 + `config.erp`（基线窗口、最小 trial 数、峰值搜索窗）。
+- **输出**：各条件平均波形、基线校正参数、峰值幅度与潜伏期、奇偶分半信度、SME；对应步骤记录。
+- **边界情况**：
+  - 无事件 → `status=skipped`，界面置灰，报告 ERP 章节写「无事件标记，未执行」。
+  - 某条件 trial 数 < `min_trials`（占位 30）→ 该条件拒绝解读（R-ERP-01）。
+  - 全部条件 trial 不足 → ERP 数值仍输出但整体标注「数据不足，不予解读」。
+  - 峰值搜索窗内无极值 → 峰值记为不可用，不强行取值。
+  - 运动想象数据的事件非刺激锁定 → 报告注明事件语义，不做 ERP 因果表述（见 OI-06）。
+- **测试名**：
+  - `tests/test_fr05_erp.py::test_fr05_condition_average_and_baseline`
+  - `tests/test_fr05_erp.py::test_fr05_peak_and_latency`
+  - `tests/test_fr05_erp.py::test_fr05_disabled_when_no_events`
+  - `tests/test_fr05_erp.py::test_fr05_refuse_when_trials_below_min`
+- **状态**：未验证。**待决**：P1 功能被 P0 的 FR-08 报告依赖，见 OI-04。
+
+### FR-06 透明度开关
+
+- **优先级**：P0 ｜ **阶段**：3 ｜ **模块**：`src/ui/` ｜ **规范细化**：05-ui-report.md 第 1 节
+- **验收标准（原文）**：关闭时界面不渲染对应内容；开启时每步有前后对比图，日志含步骤名、参数、理由。两个开关：「显示每一步结果」「显示执行步骤」；初学者与专家两档。
+- **输入**：步骤记录列表 + 用户开关状态 + 档位。
+- **输出**：界面渲染决策 + 执行日志文本。
+- **边界情况**：
+  - 两开关全关 → 只显示概览与质量评级，不渲染步骤图与日志。
+  - 初学者档 → 隐藏参数编辑控件，只读展示；专家档 → 可编辑参数并触发重跑。
+  - 步骤被跳过 → 开启时显示跳过原因，不显示空图。
+  - 开关只影响界面渲染，**不影响报告内容与复现包**（见 OI-07）。
+- **测试名**：
+  - `tests/test_fr06_transparency.py::test_fr06_toggle_off_renders_nothing`
+  - `tests/test_fr06_transparency.py::test_fr06_toggle_on_before_after_figures`
+  - `tests/test_fr06_transparency.py::test_fr06_log_contains_name_params_rationale`
+  - `tests/test_fr06_transparency.py::test_fr06_novice_hides_param_controls`
+  - `tests/test_fr06_transparency.py::test_fr06_expert_allows_param_edit`
+- **状态**：未验证。
+
+### FR-07 质量评估
+
+- **优先级**：P0 ｜ **阶段**：2 ｜ **模块**：`src/metrics/` ｜ **规范细化**：03-validation.md 第 1 节
+- **验收标准（原文）**：指标覆盖第 6.1 节全部条目，并列出各子指标取值和阈值。
+- **输入**：各步骤记录中的前后数据与中间结果 + `config.metrics` 阈值表。
+- **输出**：每步指标字典（取值 + 阈值 + 红黄绿评级 + 是否可配置标记），覆盖 03-validation.md 表 1 全部条目。
+- **边界情况**：
+  - 某指标依赖的输入缺失（如无 EOG 通道）→ 该指标标为「不可用」并说明代理策略，不填假值（见 OI-10）。
+  - 步骤被跳过 → 该步指标标为「不适用」，不参与评级。
+  - 阈值未校准 → 评级输出但必须带「阈值为占位值，未校准」标记。
+  - 不给单一黑箱总分（计划书 6.1 明确禁止）。
+- **测试名**：
+  - `tests/test_fr07_metrics.py::test_fr07_metrics_cover_all_steps`
+  - `tests/test_fr07_metrics.py::test_fr07_rag_rating_and_thresholds`
+  - `tests/test_fr07_metrics.py::test_fr07_unavailable_metric_not_faked`
+  - `tests/test_fr07_metrics.py::test_fr07_no_single_blackbox_score`
+- **状态**：未验证。全部阈值为**占位**。
+
+### FR-08 报告导出
+
+- **优先级**：P0 ｜ **阶段**：3 ｜ **模块**：`src/export/report.py` ｜ **规范细化**：05-ui-report.md 第 2 节
+- **验收标准（原文）**：含概览、质量评级、预处理摘要、频谱、ERP、解读、方法描述、局限性。HTML，可转 PDF。
+- **输入**：步骤记录 + 指标 + 解读结果 + 配置快照 + 环境版本。
+- **输出**：自包含 HTML 报告（图内嵌）；PDF 导出路径。
+- **边界情况**：
+  - ERP 未执行 → ERP 章节输出「未执行 + 原因」，章节不得缺失。
+  - 报告数值与步骤记录交叉校验不一致 → **生成失败**并报错（计划书 6.3 硬要求）。
+  - 局限性段落必须自动生成（通道数、单被试、未做统计检验、阈值未校准等）。
+  - PDF 转换依赖未安装 → 明确提示 PDF 不可用及原因，HTML 仍成功（见 OI-11）。
+- **测试名**：
+  - `tests/test_fr08_report.py::test_fr08_report_sections_complete`
+  - `tests/test_fr08_report.py::test_fr08_report_numbers_match_step_record`
+  - `tests/test_fr08_report.py::test_fr08_report_fails_on_mismatch`
+  - `tests/test_fr08_report.py::test_fr08_limitations_section_present`
+  - `tests/test_fr08_report.py::test_fr08_pdf_export`（依赖待决，见 OI-11）
+- **状态**：未验证。
+
+### FR-09 规则化解读
+
+- **优先级**：P0 ｜ **阶段**：3 ｜ **模块**：`src/interpret/` ｜ **规范细化**：04-interpretation.md
+- **验收标准（原文）**：每句解读对应一条规则并附证据；数据不足时输出拒绝解读。
+- **输入**：指标字典 + 步骤记录 + 规则表（04-interpretation.md 第 2 节）。
+- **输出**：解读句列表，每句含 `rule_id`、`text`、`evidence`（字段名 + 实测数值）、`is_refusal`。
+- **边界情况**：
+  - 触发条件不满足 → 不输出该句，不输出空句。
+  - 拒绝条件满足 → 输出拒绝句，且抑制同主题的肯定性解读。
+  - 证据字段缺失 → 拒绝解读，不得用默认值填充。
+  - 模板渲染后仍含禁用词 → 视为缺陷，测试断言失败。
+  - 同一输入多次运行 → 输出完全一致（规则确定性）。
+- **测试名**：
+  - `tests/test_fr09_interpret.py::test_fr09_every_sentence_has_rule_and_evidence`
+  - `tests/test_fr09_interpret.py::test_fr09_refuse_when_insufficient_data`
+  - `tests/test_fr09_interpret.py::test_fr09_forbidden_words_absent`
+  - `tests/test_fr09_interpret.py::test_fr09_numbers_only_from_step_record`
+  - `tests/test_fr09_interpret.py::test_fr09_deterministic_output`
+  - `tests/test_fr09_rules.py::test_rule_erp_01`（逐规则测试，规则清单见 04-interpretation.md）
+- **状态**：未验证。
+
+### FR-10 复现包导出
+
+- **优先级**：P0 ｜ **阶段**：3 ｜ **模块**：`src/export/repro.py` ｜ **规范细化**：05-ui-report.md 第 3 节
+- **验收标准（原文）**：含配置文件、环境版本、随机种子、复现脚本；在干净环境重跑，指标一致。
+- **输入**：配置快照 + `requirements.lock.txt` + 步骤记录 + 输入文件哈希 + 随机种子。
+- **输出**：zip 复现包，含 `config.yaml`、`environment.txt`、`seed.txt`、`reproduce.py`、`manifest.json`（输入哈希、软件版本、权重哈希若启用 DL）、`README.md`。
+- **边界情况**：
+  - 输入数据不入库 → 复现包只存哈希与获取脚本，不存原始数据（版权与体积）。
+  - 「指标一致」需定义容差 → 见 OI-12，当前**待决**，暂按相对误差 ≤ 1e-6 占位。
+  - 干净环境缺依赖 → 复现脚本先校验 lock 版本再运行，不一致则停止并提示。
+  - 启用 DL → 权重版本与哈希必须写入 manifest（P7）。
+- **测试名**：
+  - `tests/test_fr10_repro.py::test_fr10_repro_bundle_contents`
+  - `tests/test_fr10_repro.py::test_fr10_clean_env_rerun_consistent`
+  - `tests/test_fr10_repro.py::test_fr10_input_hash_recorded`
+  - `tests/test_fr10_repro.py::test_fr10_dependency_mismatch_stops`
+- **状态**：未验证。
+
+### FR-11 输入限制与错误提示
+
+- **优先级**：P1（原文）｜ **阶段**：4（原文）｜ **模块**：`src/reading/` ｜ **规范细化**：02-pipeline.md 第 1.5 节
+- **验收标准（原文）**：超过文件大小上限或读取失败时给出可读提示，不出现未处理的异常。
+- **输入**：上传文件 + `config.io.max_file_size_mb`（**占位**，计划书未给初值，见 OI-13）。
+- **输出**：校验结果 + 用户可读错误消息（含原因与建议动作）。
+- **边界情况**：
+  - 超过大小上限 → 拒绝读取，提示上限值与实际大小。
+  - 空文件 / 截断文件 / 非 EEG 内容 → 可读提示，不抛 traceback 到界面。
+  - 文件名含非 ASCII 或空格 → 正常处理（本项目路径含中文，必须覆盖）。
+  - 读取超时 → 提示并允许重试。
+- **测试名**：
+  - `tests/test_fr11_input_limits.py::test_fr11_file_size_limit_message`
+  - `tests/test_fr11_input_limits.py::test_fr11_corrupt_file_message`
+  - `tests/test_fr11_input_limits.py::test_fr11_empty_file_message`
+  - `tests/test_fr11_input_limits.py::test_fr11_non_ascii_path`
+- **状态**：未验证。**待决**：阶段 3 界面已可上传但校验在阶段 4，见 OI-14。
+
+### FR-12 ICA 成分分类方法可选
+
+- **优先级**：P1 ｜ **阶段**：5 ｜ **模块**：`src/preprocess/ica/` ｜ **规范细化**：06-deep-learning.md 第 1 节
+- **验收标准（原文）**：默认使用 ICLabel，可切换到规则法；报告并列展示两种方法的剔除成分数和前后质量指标，并注明模型名称与版本。
+- **输入**：ICA 分解结果 + 数据对象 + `config.dl.ic_method`（`iclabel` / `rule`）+ 剔除阈值。
+- **输出**：每成分分类概率或规则判据、剔除成分列表、两种方法的并列对照表、模型名称与版本。
+- **边界情况**：
+  - 电极位置缺失或通道太少 → 自动降级规则法，日志与报告说明原因（计划书 5.4 / 9）。
+  - ICLabel 权重下载失败 → 停止并上报，不得用随机分类替代（总则硬约束）。
+  - 推理后端缺失（onnxruntime / torch 均未安装）→ 明确报错并提示安装 extra，见 OI-09。
+  - 两方法剔除结果相同 → 对照表仍输出，如实标注「无差异」。
+- **测试名**：
+  - `tests/test_fr12_ic_methods.py::test_fr12_iclabel_default`
+  - `tests/test_fr12_ic_methods.py::test_fr12_rule_method_switch`
+  - `tests/test_fr12_ic_methods.py::test_fr12_side_by_side_report`
+  - `tests/test_fr12_ic_methods.py::test_fr12_fallback_without_montage`
+  - `tests/test_fr12_ic_methods.py::test_fr12_model_name_and_version_recorded`
+- **状态**：未验证。依赖已安装（mne-icalabel 0.10.0 + onnxruntime 1.32.0），**权重下载与推理尚未实测**。
+
+### FR-13 可选深度学习去噪
+
+- **优先级**：P2 ｜ **阶段**：5 ｜ **模块**：`src/dl/` ｜ **规范细化**：06-deep-learning.md 第 2 节
+- **验收标准（原文）**：默认关闭；开启后输出去噪前后对比；模型版本和权重哈希写入复现包；通道数或采样率无法适配时自动禁用并说明原因。
+- **输入**：预处理后数据 + 权重文件 + `config.dl.denoise`（默认 `enabled=false`）。
+- **输出**：去噪后数据、前后对比图与指标、权重版本与 SHA256、禁用原因（若适用）。
+- **边界情况**：
+  - 默认关闭 → 不加载 torch，不影响 P0 流程与依赖安装。
+  - 单通道逐道处理；采样率先重采样到模型采样率 → 需记录是否重采样回原率，见 OI-15。
+  - 无法适配 → `status=disabled` + 原因，经典流程结果不受影响。
+  - 权重缺失或哈希不匹配 → 拒绝运行并提示。
+  - 效果不如 ICA → 报告如实列出失败案例（计划书 6.4）。
+- **测试名**：
+  - `tests/test_fr13_dl_denoise.py::test_fr13_disabled_by_default`
+  - `tests/test_fr13_dl_denoise.py::test_fr13_before_after_comparison`
+  - `tests/test_fr13_dl_denoise.py::test_fr13_weight_hash_in_bundle`
+  - `tests/test_fr13_dl_denoise.py::test_fr13_auto_disable_on_mismatch`
+- **状态**：未验证。torch **未安装**；EEGdenoiseNet 获取脚本留阶段 5。
+
+---
+
+## 2. 非功能需求
+
+### NFR-01 性能
+
+- **原文**：典型数据（约 64 通道、数分钟）的默认流程耗时以演示机实测为准，校准后写回本条。
+- **可检验化（占位，待校准）**：在本机演示环境、PhysioNet S001 拼接 run（64 通道、160 Hz）上，默认配置全流程 wall-clock ≤ **120 s**（占位上限，未经实测）。实测后写回本条并注明机器配置与数据规模。
+- **输入**：典型规模数据 + 默认配置。**输出**：各步骤耗时与总耗时（写入步骤记录 `duration_s`）。
+- **边界情况**：超过上限 → 如实报告实测值，不得为达标而削减步骤；大文件由 FR-11 上限拦截。
+- **测试名**：`tests/test_nfr01_performance.py::test_nfr01_default_pipeline_runtime`（阶段 4 启用，当前 skip 并标注原因）
+- **状态**：**未验证 / 阈值为占位**。原文「以实测为准」当前不可检验，见 OI-16。
+
+### NFR-02 可用性
+
+- **原文**：零基础用户无需写代码即可完成全流程。
+- **可检验化**：从启动界面到导出报告，全部操作可通过界面控件完成；默认配置下不需要编辑任何文件或命令行参数。
+- **输入**：上传文件 + 一次「一键分析」点击。**输出**：完整报告 + 复现包。
+- **边界情况**：专家模式为可选路径，不得成为默认流程的前置条件；错误提示必须是自然语言而非 traceback。
+- **测试名**：`tests/test_nfr02_usability.py::test_nfr02_no_code_full_flow`（阶段 3/4，界面端到端）
+- **状态**：未验证。
+
+### NFR-03 可复现
+
+- **原文**：固定依赖版本，同一输入同一配置多次运行结果一致。
+- **可检验化**：同输入同配置连续运行 2 次，全部数值指标与解读文本一致（容差见 OI-12，占位相对误差 ≤ 1e-6）；随机种子统一来自配置。
+- **输入**：同一文件 + 同一配置 + 同一 lock 环境。**输出**：两次运行的指标与解读。
+- **边界情况**：ICA 等含随机性的步骤必须显式传种子；BLAS 多线程导致的浮点差异需在容差内；跨平台一致性不作为验收目标（未验证）。
+- **测试名**：`tests/test_nfr03_reproducibility.py::test_nfr03_same_input_same_result`
+- **状态**：未验证。
+
+### NFR-04 可维护
+
+- **原文**：每一步是独立函数，输入输出明确，可单独测试。
+- **可检验化**：每个处理步骤为纯函数（不修改输入对象、不依赖全局状态、不直接读写界面），可单独调用并断言输出；步骤记录由函数返回值携带。
+- **输入**：单步所需数据与参数。**输出**：新数据对象 + 步骤记录。
+- **边界情况**：不得在步骤函数内直接渲染界面或写报告；副作用（落盘图）集中在导出层。
+- **测试名**：`tests/test_nfr04_maintainability.py::test_nfr04_steps_are_pure_functions`
+- **状态**：未验证。
+
+---
+
+## 3. 需求与阶段对照
+
+| 阶段 | 需求 | 完成标准（计划书第 7 节） |
+| --- | --- | --- |
+| 0 | 全部（规范） | specs/ 就位，追溯矩阵建好 |
+| 1 | FR-01, FR-02, FR-03 | 两个测试数据集默认配置跑通 |
+| 2 | FR-04, FR-05, FR-07 | 指标齐全；验证脚本输出结果；阈值与目标值写回规范 |
+| 3 | FR-06, FR-08, FR-09, FR-10 | 端到端从上传到报告可演示；复现包重跑一致 |
+| 4 | FR-11, NFR-01~04 | 验收清单全部通过 |
+| 5 | FR-12, FR-13 | 对照结果写入规范和报告；权重哈希写入复现包 |
+
+## 4. 变更记录
+
+| 日期 | 版本 | 变更 | 原因 | 影响范围 |
+| --- | --- | --- | --- | --- |
+| 2026-11-26 | v1.0 | 从计划书 v0.2 第 4 节拆出；为每条需求补输入/输出/边界/测试名/模块/阶段；NFR-01 补占位上限使其可检验；标注 16 项待决问题 | 阶段 0 规范定稿 | 全部实现与测试；优先级与验收标准原文未改动 |
+| 2026-11-26 | v1.1 | FR-01 边界补通道名规范化、EOG 识别、montage 以规范化后判定；新增 3 个测试名（normalization / montage_after_normalization / eog_channels_identified）；FR-01 与 FR-11 模块由 `src/io/` 改为 `src/reading/`；FR-11 规范引用改为 02-pipeline 1.5 | 阶段 0 实测发现通道名与 EOG 问题（OI-20/OI-21）；`src/io/` 在 src 布局下会遮蔽 Python 标准库 `io` | FR-01、FR-11 的模块路径与测试清单；验收标准原文未改动 |
+| 2026-11-26 | v1.2 | FR-03 状态由「待决 OI-02」改为已裁决：默认 ICLabel，电极位置缺失或通道太少退回规则法；ICLabel 默认路径提前到阶段 1，FR-12 并列对比仍留阶段 5 | 用户 2026-11-26 裁决 OI-02 | FR-03、FR-12 的阶段划分；**优先级与验收标准原文未改动** |

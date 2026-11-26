@@ -1,0 +1,133 @@
+# EEG 一键分析助手
+
+上传 EDF 或 SET 脑电文件，一键完成预处理、频谱和 ERP 分析，导出带解读的报告和可复现包。纯软件网页工具，不涉及硬件采集，不做临床诊断。
+
+> **当前状态：阶段 0（规范与骨架）已完成。业务逻辑尚未实现。**
+> 预处理、频谱、ERP、质量指标、解读、报告、复现包、界面**都还没有代码**，现在无法分析脑电数据。
+> 已可用的是：规范文档集、项目骨架、配置管理、日志、测试框架、测试数据下载与校验脚本。
+
+---
+
+## 1. 环境要求
+
+- Python **3.12**（项目 venv 实测使用 CPython 3.12.16）
+- [uv](https://docs.astral.sh/uv/)（本机实测 0.13.9）；也可用 pip，见 3.3
+- Windows / Linux / macOS 均可；本项目在 Windows 上开发，路径含中文已验证可用
+
+不要使用本机默认的 Python 3.15——部分科学计算依赖尚无对应 wheel。
+
+## 2. 快速开始
+
+```bash
+# 1) 创建项目本地虚拟环境（不动全局 Python）
+uv venv --python 3.12 .venv
+
+# 2) 按锁文件安装依赖（版本精确锁定，保证可复现）
+uv pip install -p .venv/Scripts/python.exe -r requirements.lock.txt
+
+# 3) 安装本项目（src 布局，使各子包可导入）
+uv pip install -p .venv/Scripts/python.exe -e .
+
+# 4) 下载并校验测试数据（数据不入库，缓存到 data/raw/）
+.venv/Scripts/python.exe scripts/fetch_test_data.py
+
+# 5) 运行全部测试
+.venv/Scripts/python.exe -m pytest
+```
+
+Linux / macOS 把 `.venv/Scripts/python.exe` 换成 `.venv/bin/python`。
+
+## 3. 常用命令
+
+### 3.1 测试数据脚本
+
+```bash
+# 下载 + 校验 + 用 mne 读取确认（已存在且哈希匹配则跳过下载）
+.venv/Scripts/python.exe scripts/fetch_test_data.py
+
+# 只校验已有文件与可读性，不下载
+.venv/Scripts/python.exe scripts/fetch_test_data.py --verify-only
+
+# 强制重新下载
+.venv/Scripts/python.exe scripts/fetch_test_data.py --force
+```
+
+下载失败或 SHA256 不符时脚本**非零退出并报错**，不会静默继续，也不会用假数据替代。
+真实哈希、大小、来源 URL 与实测元信息记录在 `scripts/test_data_manifest.json`（该文件入库，数据本体不入库）。
+
+### 3.2 测试
+
+```bash
+.venv/Scripts/python.exe -m pytest              # 全量
+.venv/Scripts/python.exe -m pytest -q           # 简洁输出
+.venv/Scripts/python.exe -m pytest tests/test_skeleton.py -v
+.venv/Scripts/python.exe -m pytest -m "not slow"  # 跳过耗时测试
+```
+
+marker：`slow`（耗时）、`requires_data`（需已下载数据，缺失时 skip）、`unverified`（验收目标或依赖待决，当前 skip）。
+
+### 3.3 不用 uv 的路径
+
+```bash
+python -m venv .venv
+.venv/Scripts/python.exe -m pip install -r requirements.lock.txt
+.venv/Scripts/python.exe -m pip install -e .
+```
+
+### 3.4 启动界面
+
+**尚未实现**（FR-06，阶段 3）。实现后入口为 `src/ui/app.py`，届时在此补充启动命令。
+
+## 4. 目录结构
+
+```
+specs/                  规范文档集（唯一事实来源）
+  00-constitution.md    项目原则 P1~P7、范围硬边界、诚实性约束
+  01-requirements.md    FR-01~13 / NFR-01~04，含输入输出边界与测试名
+  02-pipeline.md        StepRecord、17 步步骤链、读取/体检/预处理/频谱/ERP
+  03-validation.md      17 项质量指标、工具验证、阈值校准流程
+  04-interpretation.md  规则 schema、禁用词、20 条解读规则
+  05-ui-report.md       界面开关、报告 8 章节、复现包
+  06-deep-learning.md   ICLabel 与去噪增强模块
+  traceability.md       追溯矩阵（需求→规范→测试→模块，无空行）
+  open-issues.md        计划书矛盾/缺漏/不可行清单（22 项）
+config/default.yaml     全部参数与阈值（当前均为占位、未校准）
+src/                    实现（core / reading / healthcheck / preprocess /
+                        analysis / metrics / interpret / export / ui / dl）
+tests/                  测试，用例名带需求编号
+scripts/                测试数据获取与校验
+data/raw/               数据缓存（不入库）
+plan.md                 骨架落地后的实际技术决策与已验证事实
+tasks.md                阶段 0~5 任务清单
+requirements.in         直接依赖
+requirements.lock.txt   精确版本锁定（63 包）
+```
+
+## 5. 开发方式：规范驱动开发
+
+1. **先读规范再动手**。`specs/` 是唯一事实来源，冲突时以 `00-constitution.md` 为先。
+2. 任何实现必须追溯到一个需求编号（FR-xx / NFR-xx）。
+3. 变更顺序：**改规范 → 改测试 → 改代码**，并在规范文末记录日期、原因、影响。
+4. 每完成一项就更新 `tasks.md` 与 `specs/traceability.md`，矩阵不得留空行。
+5. 每个阶段结束、汇报之前先调用 `stage-check` skill。
+
+### 诚实性硬约束
+
+- 所有数值、指标、结论必须来自实际运行结果；没跑过的不得声称已通过，无法验证的标注「未验证」。
+- 不得用随机信号冒充公开数据集；下载失败就停下来上报。
+- 全部阈值当前为**占位值、未校准**，必须用测试数据校准后写回规范并注明依据；不得为达标而调阈值。
+- 解读只做描述性陈述，每句对应规则编号并附证据数值，数据不足时拒绝解读。
+
+## 6. 测试数据集
+
+| 数据集 | 用途 | 实测规模 |
+| --- | --- | --- |
+| PhysioNet EEGMMIDB S001R01 | 静息基线，少事件路径 | 64 通道 / 160 Hz / 61 s / 1 事件 |
+| PhysioNet EEGMMIDB S001R04 | 运动想象，有事件路径 | 64 通道 / 160 Hz / 125 s / 30 事件 |
+| EEGLAB 示例 `.set` + `.fdt` | 有 montage、有真实 EOG、ERP 参考 | 32 通道 / 128 Hz / 238 s / 154 事件 |
+
+数据不入库。EEGdenoiseNet（FR-13 去噪训练）留到阶段 5。
+
+## 7. 已知待决问题
+
+见 `specs/open-issues.md`（22 项）。**阻塞阶段 1 的是 OI-02**：FR-03（P0）的默认 ICA 成分剔除方法依赖 FR-12（P1，阶段 5），需先裁决默认方法。

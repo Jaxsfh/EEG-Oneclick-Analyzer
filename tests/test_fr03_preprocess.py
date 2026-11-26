@@ -1,0 +1,266 @@
+"""FR-03 预处理步骤链。规范：specs/01-requirements.md#FR-03、02-pipeline.md 第 3 节。
+
+含全部降级路径测试与同输入同配置两次运行一致性（NFR-03）。
+"""
+
+from __future__ import annotations
+
+import json
+
+import mne
+import numpy as np
+import pytest
+
+from core.config import load_config
+from core.pipeline import run_pipeline
+from core.step_record import VALID_STATUS
+from preprocess.bads import run_detect, run_interpolate
+from preprocess.epoch import run_epoch
+from preprocess.filters import ParamError, run_bandpass, run_notch
+from preprocess.ica.classify import choose_method
+from preprocess.ica.run import run_apply, run_classify, run_fit
+from preprocess.reference import run_rereference
+from reading.loader import eeg_names, load
+
+RECORD_FIELDS = [
+    "step_id", "order", "name", "requirement", "params", "status", "reason",
+    "metrics_before", "metrics_after", "figures", "duration_s",
+    "input_hash", "output_hash", "software",
+]
+STEP_IDS = [
+    "S01_read", "S02_healthcheck", "S03_notch", "S04_bandpass",
+    "S05_bads_detect", "S06_bads_interpolate", "S07_rereference",
+    "S08_ica_fit", "S09_ica_classify", "S10_ica_apply", "S11_epoch",
+]
+
+
+@pytest.mark.parametrize("fixture_name", ["eeglab_pipeline", "physionet_pipeline"])
+def test_fr03_default_pipeline_runs_unattended(request, fixture_name):
+    result = request.getfixturevalue(fixture_name)
+    assert [r.step_id for r in result.records] == STEP_IDS
+    assert all(r.status in VALID_STATUS for r in result.records)
+    assert all(r.status != "failed" for r in result.records)
+    assert result.record("S08_ica_fit").status == "ok"
+    assert result.record("S09_ica_classify").metrics_after["method"] == "iclabel"
+
+
+@pytest.mark.parametrize("fixture_name", ["eeglab_pipeline", "physionet_pipeline"])
+def test_fr03_step_record_fields_complete(request, fixture_name):
+    result = request.getfixturevalue(fixture_name)
+    for record in result.records:
+        payload = record.to_dict()
+        assert [f for f in RECORD_FIELDS if f not in payload] == []
+        assert record.requirement.startswith(("FR-", "NFR-"))
+        assert record.input_hash and record.output_hash
+        assert record.software["mne"]
+        assert record.duration_s >= 0.0
+        if record.status in ("skipped", "degraded", "disabled"):
+            assert record.reason
+
+
+def test_fr03_filter_and_notch(eeglab_pipeline):
+    bandpass = eeglab_pipeline.record("S04_bandpass")
+    notch = eeglab_pipeline.record("S03_notch")
+    assert notch.params["freqs"] == [50.0]
+    assert notch.metrics_after["applied_freqs"] == [50.0]
+    assert bandpass.params["l_freq"] == 1.0
+    assert bandpass.params["h_freq"] == 40.0
+    assert bandpass.metrics_after["M-FIL-01"] is not None
+    assert bandpass.metrics_after["M-FIL-02"] is not None
+    assert bandpass.metrics_after["M-FIL-02"] > 0.85
+
+
+def test_fr03_notch_disabled_above_nyquist(eeglab_raw, default_config):
+    raw, meta = eeglab_raw
+    config = load_config()
+    config["preprocess"]["notch"]["freqs"] = [200.0]
+    working, record = run_notch(raw, config, order=3)
+    assert record.status == "disabled"
+    assert "Nyquist" in record.reason
+    assert np.array_equal(working.get_data(), raw.get_data())
+
+
+def test_fr03_bad_channel_interpolate(eeglab_raw, default_config):
+    raw, meta = eeglab_raw
+    data = raw.get_data().copy()
+    target = eeg_names(raw)[8]
+    data[raw.ch_names.index(target)] = 0.0
+    injected = mne.io.RawArray(data, raw.info.copy(), verbose="ERROR")
+    detected, detect_record, bads = run_detect(injected, default_config, order=5)
+    assert target in bads
+    interpolated, record = run_interpolate(detected, default_config, order=6, bads=bads)
+    assert record.status == "ok"
+    assert target in record.metrics_after["interpolated_channels"]
+    assert record.metrics_after["M-BAD-01"] is not None
+    assert float(interpolated.get_data(picks=[target]).std()) > 0.0
+
+
+def test_fr03_interpolate_degraded_without_montage(eeglab_raw, default_config):
+    raw, meta = eeglab_raw
+    stripped = raw.copy()
+    stripped.set_montage(None)
+    detected, _, bads = run_detect(stripped, default_config, order=5)
+    _, record = run_interpolate(detected, default_config, order=6, bads=bads or ["C3"])
+    assert record.status == "degraded"
+    assert "电极位置缺失" in record.reason
+
+
+def test_fr03_rereference_average(eeglab_raw, default_config):
+    raw, meta = eeglab_raw
+    working, record = run_rereference(raw, default_config, order=7)
+    assert record.params["method"] == "average"
+    eeg = working.get_data(picks=mne.pick_types(working.info, eeg=True, exclude=[]))
+    assert float(np.abs(eeg.mean(axis=0)).mean()) < 1e-12
+
+
+def test_fr03_ica_artifact_removal(eeglab_pipeline):
+    apply_record = eeglab_pipeline.record("S10_ica_apply")
+    metrics = apply_record.metrics_after
+    assert "M-ICA-01" in metrics and "M-ICA-02" in metrics
+    assert "M-ICA-03" in metrics and "M-ICA-04" in metrics
+    assert metrics["M-ICA-04"] is not None
+    assert 0.0 < metrics["M-ICA-04"] <= 1.5
+    assert "eog_projected_variance_before" in metrics
+    assert "eog_projected_variance_after" in metrics
+
+
+def test_fr03_ica_fallback_without_montage(eeglab_raw, default_config):
+    raw, meta = eeglab_raw
+    stripped = raw.copy().crop(0, 30).load_data()
+    stripped.set_montage(None)
+    stripped_meta = {**meta, "montage_available": False}
+    method, reason = choose_method(stripped, False, default_config)
+    assert method == "rule"
+    assert "电极位置缺失" in reason
+    working, ica, fit_record = run_fit(stripped, default_config, order=8)
+    classification, classify_record = run_classify(
+        working, ica, default_config, order=9, meta=stripped_meta
+    )
+    assert classify_record.status == "degraded"
+    assert classification["method"] == "rule"
+    assert classify_record.metrics_after["model_name"].startswith("rule-based")
+
+
+def test_fr03_ica_fallback_when_few_channels(eeglab_raw, default_config):
+    raw, meta = eeglab_raw
+    few = raw.copy().pick(eeg_names(raw)[:10])
+    method, reason = choose_method(few, True, default_config)
+    assert method == "rule"
+    assert "通道数" in reason
+
+
+def test_fr03_ica_skipped_when_too_few_channels(eeglab_raw, default_config):
+    raw, meta = eeglab_raw
+    few = raw.copy().pick(eeg_names(raw)[:4])
+    working, ica, record = run_fit(few, default_config, order=8)
+    assert record.status == "skipped"
+    assert ica is None
+    assert "少于 ICA 最低要求" in record.reason
+    _, classify_record = run_classify(working, ica, default_config, order=9, meta=meta)
+    assert classify_record.status == "skipped"
+
+
+def test_fr03_epoching(eeglab_pipeline):
+    record = eeglab_pipeline.record("S11_epoch")
+    assert record.status == "ok"
+    assert record.metrics_after["M-EPO-01"] is not None
+    assert record.metrics_after["n_keep"] > 0
+    assert isinstance(eeglab_pipeline.data, mne.BaseEpochs)
+
+
+def test_fr03_skip_epoch_when_no_events(no_events_raw, default_config):
+    raw, meta = no_events_raw
+    assert meta["n_events"] == 0
+    data, record = run_epoch(raw, default_config, order=11, meta=meta)
+    assert record.status == "skipped"
+    assert "无事件标记" in record.reason
+    assert data is raw
+
+
+def test_fr03_skip_epoch_when_already_epoched(epoched_set, default_config):
+    data, meta, _ = load(epoched_set, default_config)
+    assert meta["is_epoched"] is True
+    result = run_pipeline(epoched_set, default_config)
+    assert result.record("S11_epoch").status == "skipped"
+    assert "已是分段数据" in result.record("S11_epoch").reason
+
+
+def test_fr03_expert_mode_param_override(short_edf):
+    config = load_config()
+    config["preprocess"]["bandpass"]["l_freq"] = 2.0
+    config["preprocess"]["bandpass"]["h_freq"] = 30.0
+    result = run_pipeline(short_edf, config)
+    record = result.record("S04_bandpass")
+    assert record.params["l_freq"] == 2.0
+    assert record.params["h_freq"] == 30.0
+    assert result.config_snapshot["preprocess"]["bandpass"]["h_freq"] == 30.0
+
+
+@pytest.mark.parametrize(
+    "dotted,value,step_id,param_key",
+    [
+        ("preprocess.notch.freqs", [60.0], "S03_notch", "freqs"),
+        ("preprocess.bandpass.l_freq", 2.0, "S04_bandpass", "l_freq"),
+        ("preprocess.bads.corr_threshold", 0.4, "S05_bads_detect", "corr_threshold"),
+        ("preprocess.ica.n_components", 10, "S08_ica_fit", "n_components"),
+        ("dl.ic_threshold", 0.9, "S09_ica_classify", "ic_threshold"),
+        ("preprocess.epoch.tmin", -0.3, "S11_epoch", "tmin"),
+        ("preprocess.epoch.tmax", 0.6, "S11_epoch", "tmax"),
+    ],
+)
+def test_fr03_expert_mode_override_every_step(short_edf, dotted, value, step_id, param_key):
+    """FR-03 验收：每步参数可在专家模式修改，且修改生效并写入步骤记录。"""
+    config = load_config()
+    node = config
+    parts = dotted.split(".")
+    for part in parts[:-1]:
+        node = node[part]
+    node[parts[-1]] = value
+    result = run_pipeline(short_edf, config)
+    record = result.record(step_id)
+    assert record.params[param_key] == value
+
+
+def test_fr03_invalid_param_rejected(eeglab_raw, default_config):
+    raw, meta = eeglab_raw
+    config = load_config()
+    config["preprocess"]["bandpass"]["l_freq"] = 45.0
+    config["preprocess"]["bandpass"]["h_freq"] = 40.0
+    with pytest.raises(ParamError) as excinfo:
+        run_bandpass(raw, config, order=4, reference_raw=raw)
+    assert "带通参数非法" in str(excinfo.value)
+
+
+def test_fr03_invalid_param_above_nyquist(eeglab_raw, default_config):
+    raw, meta = eeglab_raw
+    config = load_config()
+    config["preprocess"]["bandpass"]["h_freq"] = 500.0
+    with pytest.raises(ParamError):
+        run_bandpass(raw, config, order=4, reference_raw=raw)
+
+
+@pytest.mark.slow
+def test_fr03_reproducible_two_runs(short_edf):
+    first = run_pipeline(short_edf)
+    second = run_pipeline(short_edf)
+
+    def signature(result):
+        return [
+            (
+                r.step_id, r.status, r.input_hash, r.output_hash,
+                json.dumps(r.metrics_after, sort_keys=True, default=str),
+                json.dumps(r.params, sort_keys=True, default=str),
+            )
+            for r in result.records
+        ]
+
+    assert signature(first) == signature(second)
+
+
+def test_fr03_steps_do_not_mutate_input(eeglab_raw, default_config):
+    raw, meta = eeglab_raw
+    before = raw.get_data().copy()
+    run_notch(raw, default_config, order=3)
+    run_bandpass(raw, default_config, order=4, reference_raw=raw)
+    run_rereference(raw, default_config, order=7)
+    assert np.array_equal(before, raw.get_data())

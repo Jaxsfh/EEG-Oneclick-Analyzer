@@ -1,0 +1,32 @@
+# 顶层依赖（锁定的唯一来源）
+# 锁定结果见 requirements.lock.txt（uv pip freeze，Python 3.12.16，win_amd64）
+# 重建环境：uv venv --python 3.12 .venv
+#           uv pip install -p .venv/Scripts/python.exe -r requirements.lock.txt
+# 说明：本文件只列直接依赖，版本以 lock 为准；升级须先改规范再改 lock。
+
+# --- 读取与数值计算 ---
+mne
+numpy
+scipy
+pandas
+pooch
+requests
+
+# --- 信号分析与谱参数化 ---
+specparam          # 注意：PyPI 上只有 2.0.0rc* 预发布版，无稳定版；见 specs/open-issues.md OI-08
+mne-icalabel[onnx,ica]   # 推理后端必须显式选 extra，否则 FR-12 无法运行；见 OI-09
+
+# --- 界面与报告 ---
+streamlit
+matplotlib
+jinja2
+pyyaml
+
+# --- 测试 ---
+pytest
+eeglabio           # 测试夹具：导出分段 SET（mne.export.export_epochs 依赖）
+edfio              # 测试夹具：导出 EDF（mne.export.export_raw 依赖）
+
+# --- 阶段 5 才引入（当前未安装、未验证）---
+# torch            # FR-13 深度学习去噪，仅推理；CPU
+# EEGdenoiseNet 数据获取脚本同样留到阶段 5

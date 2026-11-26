@@ -1,0 +1,159 @@
+"""流水线运行器：按固定顺序执行步骤并收集步骤记录。
+
+规范来源：specs/02-pipeline.md 第 0 节步骤链。
+阶段 1 覆盖 S01_read ~ S11_epoch；S12 起属阶段 2。
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import mne
+
+from core.config import load_config, snapshot
+from core.step_record import StepRecord
+from healthcheck.checks import run as run_healthcheck
+from preprocess.bads import run_detect, run_interpolate
+from preprocess.epoch import run_epoch
+from preprocess.filters import run_bandpass, run_notch
+from preprocess.ica.run import run_apply, run_classify, run_fit
+from preprocess.reference import run_rereference
+from reading.loader import load
+
+
+@dataclass
+class PipelineResult:
+    data: Any
+    meta: dict[str, Any]
+    summary: dict[str, Any]
+    records: list[StepRecord] = field(default_factory=list)
+    config_snapshot: dict[str, Any] = field(default_factory=dict)
+
+    def record(self, step_id: str) -> StepRecord:
+        for item in self.records:
+            if item.step_id == step_id:
+                return item
+        raise KeyError(f"步骤记录不存在：{step_id}")
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "meta": self.meta,
+            "summary": self.summary,
+            "records": [r.to_dict() for r in self.records],
+            "config": self.config_snapshot,
+        }
+
+
+def run_pipeline(
+    path: str | Path,
+    config: dict[str, Any] | None = None,
+    figures_dir: str | Path | None = None,
+) -> PipelineResult:
+    """默认配置下无需人工干预跑完阶段 1 步骤链（FR-03 验收）。"""
+    cfg = config if config is not None else load_config()
+    frozen = snapshot(cfg)
+
+    raw, meta, read_record = load(path, frozen, order=1)
+    records = [read_record]
+    if not isinstance(raw, mne.io.BaseRaw):
+        summary, hc_record = _summarize_epoched(raw, meta, frozen)
+        records.append(hc_record)
+        records.extend(_skipped_chain_for_epoched(raw, frozen))
+        return PipelineResult(raw, meta, summary, records, frozen)
+
+    summary, hc_record = run_healthcheck(raw, meta, frozen, order=2)
+    records.append(hc_record)
+
+    original = raw.copy()
+    raw, notch_record = run_notch(raw, frozen, order=3, figures_dir=figures_dir)
+    records.append(notch_record)
+    raw, bandpass_record = run_bandpass(
+        raw, frozen, order=4, reference_raw=original, figures_dir=figures_dir
+    )
+    records.append(bandpass_record)
+    raw, detect_record, bads = run_detect(raw, frozen, order=5)
+    records.append(detect_record)
+    raw, interpolate_record = run_interpolate(
+        raw, frozen, order=6, bads=bads, figures_dir=figures_dir
+    )
+    records.append(interpolate_record)
+    raw, reference_record = run_rereference(raw, frozen, order=7, figures_dir=figures_dir)
+    records.append(reference_record)
+    raw, ica, fit_record = run_fit(raw, frozen, order=8)
+    records.append(fit_record)
+    classification, classify_record = run_classify(raw, ica, frozen, order=9, meta=meta)
+    records.append(classify_record)
+    raw, apply_record = run_apply(
+        raw, ica, classification, frozen, order=10, meta=meta, figures_dir=figures_dir
+    )
+    records.append(apply_record)
+    data, epoch_record = run_epoch(raw, frozen, order=11, meta=meta)
+    records.append(epoch_record)
+
+    return PipelineResult(data, meta, summary, records, frozen)
+
+
+def _skipped_chain_for_epoched(
+    epochs: mne.BaseEpochs, config: dict[str, Any]
+) -> list[StepRecord]:
+    """已分段输入：阶段 1 的 Raw 步骤链不适用，逐步写 skipped 记录（P3 透明可控）。
+
+    降级说明见 specs/open-issues.md OI-24：已分段数据的预处理链尚未实现。
+    """
+    from core.step_record import fingerprint, software_versions
+
+    steps = [
+        ("S03_notch", "工频陷波"), ("S04_bandpass", "带通滤波"),
+        ("S05_bads_detect", "坏道检测"), ("S06_bads_interpolate", "坏道插值"),
+        ("S07_rereference", "重参考"), ("S08_ica_fit", "ICA 拟合"),
+        ("S09_ica_classify", "ICA 成分分类"), ("S10_ica_apply", "ICA 剔除应用"),
+        ("S11_epoch", "分段"),
+    ]
+    reason = "输入已是分段数据（SET epochs），阶段 1 的连续数据步骤链不适用，跳过。"
+    digest = fingerprint(epochs)
+    versions = software_versions()
+    return [
+        StepRecord(
+            step_id=step_id, order=3 + index, name=name, requirement="FR-03",
+            params={"input_is_epoched": True}, status="skipped", reason=reason,
+            input_hash=digest, output_hash=digest, software=versions,
+        )
+        for index, (step_id, name) in enumerate(steps)
+    ]
+
+
+def _summarize_epoched(
+    epochs: mne.BaseEpochs, meta: dict[str, Any], config: dict[str, Any]
+) -> tuple[dict[str, Any], StepRecord]:
+    """输入已是分段数据时的体检摘要（降级路径）。"""
+    from core.step_record import Timer, fingerprint, software_versions
+
+    with Timer() as timer:
+        summary = {
+            "n_channels": len(epochs.ch_names),
+            "sfreq": float(epochs.info["sfreq"]),
+            "duration_s": float(meta["duration_s"]),
+            "n_events": int(meta["n_events"]),
+            "event_types": dict(meta["event_types"]),
+            "flat_channels": [],
+            "noisy_channels": [],
+            "bad_channels": list(epochs.info["bads"]),
+            "bad_channel_ratio": len(epochs.info["bads"]) / max(1, len(epochs.ch_names)),
+            "max_variance_z": 0.0,
+            "effective_duration_s": float(meta["duration_s"]),
+            "montage_available": bool(meta["montage_available"]),
+            "is_epoched": True,
+            "eog_channels": list(meta["eog_channels"]),
+        }
+        record = StepRecord(
+            step_id="S02_healthcheck", order=2, name="数据体检", requirement="FR-02",
+            params={"input_is_epoched": True}, status="degraded",
+            reason="输入已是分段数据，体检按 epochs 口径输出，连续数据判据不适用。",
+            metrics_after={"M-HC-01": summary["bad_channel_ratio"]},
+            duration_s=timer.elapsed, input_hash=fingerprint(epochs),
+            output_hash=fingerprint(epochs), software=software_versions(),
+        )
+    record.duration_s = timer.elapsed
+    return summary, record

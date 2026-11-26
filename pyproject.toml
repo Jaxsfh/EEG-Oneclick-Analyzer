@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "eeg-oneclick-assistant"
+version = "0.0.0"
+description = "EEG 一键分析助手：上传 EDF/SET，一键完成预处理、频谱与 ERP 分析，导出带解读的报告与可复现包"
+requires-python = ">=3.10"
+# 运行依赖由 requirements.lock.txt 锁定（见 requirements.in），此处不重复声明以免两处漂移
+dependencies = []
+
+[tool.setuptools]
+package-dir = { "" = "src" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "-ra --strict-markers --strict-config"
+markers = [
+    "slow: 耗时较长的测试（干净环境重跑、全流程集成）",
+    "requires_data: 需要已下载的公开测试数据，缺失时 skip",
+    "unverified: 验收目标或依赖尚未确定，当前 skip 并注明原因",
+]

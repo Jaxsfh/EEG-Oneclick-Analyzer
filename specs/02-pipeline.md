@@ -1,0 +1,272 @@
+# 02 预处理与分析流水线规范
+
+版本 v1.2 ｜ 日期 2026-11-26 ｜ 来源：计划书 v0.2 第 5 节 ｜ 覆盖：FR-01, FR-02, FR-03, FR-04, FR-05, FR-11, NFR-03, NFR-04
+
+**所有数值参数均为占位值，未经测试数据校准。** 机器可读实例见 `config/default.yaml`，两者必须一致；改参数先改本文件再改 YAML 再改代码。
+
+---
+
+## 0. 步骤记录（StepRecord）—— 全局唯一事实载体
+
+计划书 5.2 关键设计：每个处理步骤往同一份步骤记录写入，界面开关、执行日志、报告、复现脚本都从它生成。
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `step_id` | str | 稳定编号，如 `S01_read`、`S03_filter` |
+| `order` | int | 执行序号，从 1 起 |
+| `name` | str | 中文步骤名（界面与日志展示） |
+| `requirement` | str | 追溯的需求编号，如 `FR-03` |
+| `params` | dict | 本步实际生效的全部参数（来自配置快照，不含默认省略） |
+| `status` | enum | `ok` / `skipped` / `degraded` / `disabled` / `failed` |
+| `reason` | str | 执行理由；跳过/降级/禁用时必填原因 |
+| `metrics_before` | dict | 处理前指标（指标编号见 03-validation.md） |
+| `metrics_after` | dict | 处理后指标 |
+| `figures` | list[dict] | `{kind: before/after/comparison/topomap, path: str, caption: str}` |
+| `duration_s` | float | 实测耗时（NFR-01） |
+| `input_hash` | str | 输入数据 SHA256（可复现） |
+| `output_hash` | str | 输出数据 SHA256 |
+| `software` | dict | 关键库版本（mne / numpy / scipy 等） |
+
+约束：
+- 步骤函数为**纯函数**：不修改输入对象、不依赖全局状态、不直接渲染界面或写报告（NFR-04）。
+- 报告中的任何数值必须能在步骤记录中找到来源；交叉校验不一致则报告生成失败（FR-08）。
+- 跳过/降级的步骤**仍写入记录**，不得静默省略（P3 透明可控）。
+
+步骤链固定顺序：
+
+```
+S01_read → S02_healthcheck → S03_notch → S04_bandpass → S05_bads_detect
+→ S06_bads_interpolate → S07_rereference → S08_ica_fit → S09_ica_classify
+→ S10_ica_apply → S11_epoch → S12_spectrum → S13_erp → S14_metrics
+→ S15_interpret → S16_report → S17_repro
+```
+
+---
+
+## 1. 读取（FR-01）
+
+### 1.1 支持格式与实现依据
+
+| 格式 | 读取入口 | 备注 |
+| --- | --- | --- |
+| EDF | `mne.io.read_raw_edf` | 含 annotation 通道，转为事件 |
+| SET | `mne.io.read_raw_eeglab` / `mne.read_epochs_eeglab` | 需同名 `.fdt`；已分段数据走 epochs 入口 |
+
+**API 依据要求**：实现前必须在已安装的 mne 1.13.2 上用小例子跑通，确认参数名与返回类型，不凭记忆写（总则）。
+
+### 1.2 通道名规范化与电极位置（阶段 0 实测，强制）
+
+**实测事实**（mne 1.13.2，PhysioNet S001R01.edf）：
+
+- 原始通道名带尾点且大小写与 MNE 标准 montage 不一致：`Fc5.`、`C3..`、`Fcz.`、`Af7.`。
+- 直接读取时 `get_montage()` 为 `None`；**仅去掉尾点仍不匹配**（`FC5`/`CP5`/`AF7`/`PO7` 等 28 个通道落空）。
+- 去尾点 + 大小写不敏感匹配 `standard_1020` 后，**64 个通道全部匹配成功**，`set_montage(on_missing='raise')` 通过，取得 64 个电极位置。
+
+**规范化的强制步骤**：
+1. 去掉通道名尾部的点（`.`）。
+2. 以大小写不敏感方式匹配 `mne.channels.make_standard_montage('standard_1020')` 的通道名，重命名为标准名。
+3. 尝试 `set_montage`；全部匹配 → `montage_available=True`；部分匹配 → 记录未匹配清单，按降级策略处理；全不匹配 → `montage_available=False`。
+4. 规范化前后的通道名映射必须写入步骤记录（可复现与可追溯）。
+
+**结论**：PhysioNet 数据**并非无电极位置**，规范化后拓扑图与球面插值可用。计划书第 9 节「电极位置缺失」风险只在规范化失败时触发。登记为 OI-20。
+
+### 1.3 EOG 通道识别（阶段 0 实测，强制）
+
+**实测事实**（EEGLAB `eeglab_data.set`）：
+
+- 默认 `read_raw_eeglab` 把 32 个通道**全部**读为 `eeg` 类型，其中 `EOG1`、`EOG2` 未被识别为眼电。
+- 传 `eog='auto'` 后得到 30 `eeg` + 2 `eog`。
+- 该数据集前额通道只有 `FPz`，**无 Fp1/Fp2**。
+- PhysioNet 64 通道无独立 EOG，但规范化后含 `Fp1`/`Fpz`/`Fp2`，可作眼电代理。
+
+**要求**：读取 SET 时必须显式处理 EOG 类型（`eog='auto'` 或按通道名指定），并把识别结果写入元信息。否则 M-ICA-03 会错误地走代理路径。登记为 OI-21。
+
+### 1.4 输出元信息
+
+`format`、`n_channels`、`sfreq`、`duration_s`、`n_events`、`event_types`、`is_epoched`、`montage_available`（规范化后）、`ch_names`（规范化后）、`ch_name_mapping`、`eog_channels`、`input_hash`。
+
+### 1.5 输入限制（FR-11）
+
+- 大小上限 `io.max_file_size_mb`（占位 200，计划书未给初值，OI-13）。
+- 扩展名白名单 `io.allowed_extensions`。
+- 全部读取异常必须捕获并转为可读消息，界面不得出现 traceback。
+- 路径含中文/空格必须正常工作（本项目路径即含中文）。
+
+### 1.6 边界与降级
+
+见 01-requirements.md FR-01 / FR-11 边界清单。不支持格式的消息必须列出当前支持的扩展名。
+
+---
+
+## 2. 体检（FR-02）
+
+- **只报告，不修改数据**。坏道判定函数与 FR-03 共用，避免两处阈值漂移（OI-05）。
+- 平坦通道判据：滑动窗内标准差 < `healthcheck.flat_std_uv`（占位 0.1 µV）且持续 ≥ `flat_min_duration_s`（占位 1 s）。
+- 高噪声通道判据：通道方差在全部通道中的 z 分数 > `healthcheck.noisy_z_threshold`（占位 3.0）。
+- 有效时长：剔除平坦段后的可用秒数。
+- 输出字段清单见 01-requirements.md FR-02，缺字段即验收失败。
+
+---
+
+## 3. 预处理（FR-03）
+
+### 3.1 工频陷波（S03）
+
+- 参数：`preprocess.notch.freqs`（占位 [50.0]，可切 [60.0]）、`width_hz`（占位 1.0）。
+- **顺序决策**：陷波在带通**之前**执行。理由：若先做 1–40 Hz 带通，50 Hz 已被低通衰减，陷波贡献无法与低通区分。
+- 陷波频率 ≥ Nyquist（sfreq/2）时自动禁用并写 `status=disabled` + 原因。
+- 指标 `M-FIL-01 工频峰衰减量` 定义为：**原始谱**在陷波频率处的功率与**滤波阶段结束后**谱在同频率处功率的 dB 差，即陷波与带通的联合效果，报告须如实标注该口径（OI-01）。
+
+### 3.2 带通滤波（S04）
+
+- 参数：`l_freq` 1.0 Hz、`h_freq` 40.0 Hz（占位，来自计划书 5.3）、`method=fir`、`fir_design=firwin`。
+- 校验：`0 < l_freq < h_freq < sfreq/2`；非法参数拒绝执行并给可读提示，不静默纠正。
+- 指标 `M-FIL-02 通带内谱形保留`：通带（占位 2–38 Hz）内滤波前后 PSD 的相关系数。
+
+### 3.3 坏道检测（S05）与插值（S06）
+
+- 检测：复用体检的平坦判据 + 方差 z 分数 + 与邻近通道相关性（占位阈值 `bads.corr_threshold=0.2`）。
+- 插值：`preprocess.bads.interpolate=true`，球面样条插值，需电极位置。
+- **降级**：电极位置缺失 → 不插值，仅标记坏道并在后续步骤排除；`status=degraded` + 原因。
+- 邻近通道数 < `bads.min_neighbors`（占位 3）→ 该通道不插值，标记并说明。
+- 指标 `M-BAD-01`：插值通道与邻近通道的相关性（插值后）。
+
+### 3.4 重参考（S07）
+
+- 默认平均参考（计划书 5.3）。`preprocess.rereference.method=average`。
+- 坏道在重参考前排除，避免污染平均。
+- 电极位置缺失时平均参考仍可用（不依赖位置）。
+
+### 3.5 ICA（S08 拟合 / S09 分类 / S10 应用）
+
+- 拟合参数：`n_components`（占位 20）、`method=infomax`、`random_state=meta.seed`（占位 42）、`max_iter`（占位 500）。
+- ICA 拟合用 1 Hz 高通副本（`ica.fit_highpass_hz`，占位 1.0），应用回原带通数据——此为 MNE 常规做法，实现前须小例子验证。
+- 成分分类方法由 `dl.ic_method` 决定。**OI-02 已裁决（用户，2026-11-26）：默认 `iclabel`，电极位置缺失或通道太少时退回规则法。** 因此 ICLabel 默认路径在**阶段 1** 落地；FR-12 的「两方法并列对比 + 模型名版本写入报告」仍留阶段 5。
+- 通道数 < `ica.min_channels`（占位 8）→ 跳过 ICA，`status=skipped` + 原因。
+- 电极位置缺失（规范化后仍无 montage）或通道数 < `dl.iclabel_min_channels`（占位 16）→ 分类退回规则法，`status=degraded` + 原因。
+
+#### 3.5.1 ICLabel 实测 API 事实（mne-icalabel 0.10.0 + onnxruntime 1.32.0，阶段 1 实测）
+
+- 入口：`mne_icalabel.label_components(inst, ica, method="iclabel")`。
+- 返回 `{"y_pred_proba": ndarray(n_components,), "labels": list[str](n_components,)}`。
+  **注意**：`labels` 是**类别名字符串列表**，不是概率矩阵；文档字符串中「shape (n_components, n_classes)」的描述指的是内部矩阵，易误读。
+- 完整概率矩阵在 `ica.labels_scores_`，形状 `(n_components, 7)`。
+- 类别顺序（源自 `mne_icalabel/iclabel/_config.py`）：`0 brain`、`1 muscle artifact`、`2 eye blink`、`3 heart beat`、`4 line noise`、`5 channel noise`、`6 other`。
+- 实测可用：EEGLAB 30 s 片段 ICA 拟合 1.6 s + 分类 0.8 s；PhysioNet 40 s 片段拟合+分类 12.1 s。权重可正常获取，无需手工下载。
+
+#### 3.5.2 剔除策略（占位，待校准）
+
+- **只剔除伪迹类**：`muscle artifact`、`eye blink`、`heart beat`、`line noise`、`channel noise`。
+- **不剔除** `brain` 与 `other`。理由：`other` 语义不明，自动剔除会误删信号；实测 PhysioNet S001R04 在 0.8 阈值下若含 `other` 会剔除成分 19（other, 0.924），属过度剔除。
+- 判据：类别属伪迹类 **且** `y_pred_proba >= dl.ic_threshold`（占位 0.8）。
+- 规则法判据（降级时用）：成分时间序列与眼电参考（真实 EOG 或前额代理）的相关绝对值 > `dl.rule_corr_threshold`（占位 0.5），或成分峰度/方差 z 分数超阈值。阈值均为占位，待校准。
+- 指标：`M-ICA-01` 剔除成分数、`M-ICA-02` 剔除成分分类概率、`M-ICA-03` 前额通道与眼电相关的下降、`M-ICA-04` 剩余方差保留率。
+- **M-ICA-03 的眼电参考问题**：两个测试数据集均可能无独立 EOG 通道，需以前额通道（Fp1/Fp2 等）作代理，代理策略与局限必须写入报告（OI-10）。
+
+### 3.6 分段（S11）
+
+- 参数：`tmin` -0.2 s、`tmax` 0.8 s、`baseline` [-0.2, 0.0]、`reject_peak_to_peak_uv` **250（已校准，依据见第 8.2 节）**。tmin/tmax/baseline 仍为占位，须按事件类型校准。
+- 无事件 → `status=skipped`，FR-05 置灰。
+- 已分段数据（SET）→ `status=skipped`，原因「输入已是分段数据」（计划书 5.4）。
+- 指标：`M-EPO-01` epoch 保留率、`M-EPO-02` 拒绝原因分布。
+
+### 3.7 专家模式
+
+- 每步参数可在专家模式修改（FR-03 验收）。修改后必须重新校验合法性、重跑受影响步骤、更新步骤记录与配置快照。
+- 初学者档只读（FR-06）。
+
+---
+
+## 4. 频谱分析（FR-04）
+
+- 方法：Welch（`spectrum.method=welch`），窗长 `window_s`（占位 4 s），`fmin` 1 Hz、`fmax` 40 Hz。
+- 五频段定义（**占位**，计划书未给具体范围，OI-03）：
+
+| 频段 | 范围 (Hz) | 备注 |
+| --- | --- | --- |
+| delta | 1–4 | |
+| theta | 4–8 | |
+| alpha | 8–12 | R-PSD-01 的谱峰搜索窗 |
+| beta | 12–30 | |
+| gamma | 30–40 | **被 40 Hz 低通截断**，常规 gamma 上限高于此；报告必须注明截断，不得声称完整 gamma |
+
+- 输出：PSD 矩阵、绝对功率（µV²/Hz 积分）、相对功率（占频段总功率比例）、频段拓扑图。
+- 谱参数化：specparam 拟合 1/f 背景 + 峰。**版本风险**：PyPI 上 specparam 只有 2.0.0rc*，无稳定版（OI-08）；实现前必须在已安装 rc7 上跑通小例子确认 API。
+- 拓扑图需电极位置；缺失 → 降级为不可用并说明，功率表仍输出。
+- 指标：`M-PSD-01` 1/f 拟合优度、`M-PSD-02` 谱峰是否清晰。
+- 频段定义必须写入报告（FR-04 验收硬要求）。
+
+---
+
+## 5. ERP 分析（FR-05）
+
+- 按条件平均：`erp.event_id` 映射事件类型到条件；未映射的事件不参与平均并记录。
+- 基线校正：`erp.baseline`（占位 [-0.2, 0.0] s）。
+- 峰值与潜伏期：在 `erp.peak_search_window`（占位 [0.05, 0.6] s）内搜索；成分名与搜索窗须按数据集校准，窗内无极值则记为不可用。
+- 最小 trial 数 `erp.min_trials`（占位 30，来自计划书 R-ERP-01）→ 低于则拒绝解读。
+- 指标：`M-ERP-01` 奇偶 trial 分半信度、`M-ERP-02` 标准化测量误差 SME。
+- 无事件 → 跳过并说明；运动想象事件非刺激锁定 → 报告注明事件语义，不做因果或认知表述（OI-06）。
+
+---
+
+## 6. 配置 schema（`config/default.yaml`）
+
+顶层键：`meta`（config_version, seed）、`io`、`healthcheck`、`preprocess`（notch / bandpass / bads / rereference / ica / epoch）、`spectrum`（bands, specparam）、`erp`、`metrics`（阈值表）、`interpret`、`dl`、`repro`。
+
+约束：
+- 代码中不得出现魔法数字；所有阈值从配置读取（P2）。
+- 每个占位阈值在 YAML 中必须带 `# 占位，未校准` 注释，并在 03-validation.md 登记校准状态。
+- 随机种子只在 `meta.seed` 定义一处，其他位置引用，不得各自写死。
+- 配置加载失败或键缺失 → 明确报错，不使用隐式默认值兜底。
+
+---
+
+## 8. 阶段 1 默认参数校准依据（实测）
+
+证据文件：`outputs/calibration_stage1.json`（由 `scripts/calibrate_defaults.py` 生成，可复现）。
+运行环境：CPython 3.12.16 / mne 1.13.2 / numpy 2.5.5 / scipy 1.18.1，Windows，CPU。
+运行方式：默认配置、无人工干预、单次完整流水线。
+
+### 8.1 实测结果汇总
+
+| 数据集 | 总耗时 | M-FIL-01 (dB) | M-FIL-02 | M-BAD-01 | M-ICA-01 | M-ICA-03 | M-ICA-04 | epoch 保留 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| PhysioNet S001R01 | 6.82 s | 35.53 | 1.000 | 0.955 | 2 | 不可用 | 0.570 | 0/1 = 0.00 |
+| PhysioNet S001R04 | 12.15 s | 36.93 | 1.000 | 0.947 | 2 | 不可用 | 0.741 | 26/30 = 0.867 |
+| EEGLAB sample | 4.49 s | 32.19 | 1.000 | 无坏道 | 1 | −0.0938 | 0.886 | 154/154 = 1.00 |
+
+三者均 < NFR-01 占位上限 120 s。M-FIL-02 达 1.000 说明 1–40 Hz 带通对通带内谱形几乎无失真。
+
+### 8.2 已校准参数
+
+| 参数 | 原占位值 | 校准值 | 依据 |
+| --- | --- | --- | --- |
+| `preprocess.epoch.reject_peak_to_peak_uv` | 150 | **250** | PhysioNet S001R04 实测 per-epoch 最大峰峰值分布：中位数 190.2 µV、第 90 百分位 250.8 µV、最大 276.0 µV。150 µV 只保留 3/29；取第 90 百分位附近的 250 µV 保留 26/29。EEGLAB 在 250 µV 下保留率仍为 100%（154/154），未因放宽而损失质量 |
+
+**校准说明**：阈值依据实测分布的分位数确定，不是为了让保留率达标而反推。单被试样本量有限，跨被试泛化性未验证。
+
+### 8.3 保留为占位的参数（未校准，附实测观察）
+
+| 参数 | 当前值 | 实测观察 |
+| --- | --- | --- |
+| 带通 1–40 Hz、陷波 50 Hz | 计划书 5.3 原值 | M-FIL-01 32–37 dB、M-FIL-02 1.000，表现良好，暂不改 |
+| `ica.n_components` 20 | 20 | 两数据集均拟合成功；PhysioNet 剔除 2 个、EEGLAB 剔除 1 个，均为 eye blink / muscle artifact |
+| `dl.ic_threshold` 0.8 | 0.8 | 剔除成分概率 0.929–0.997，均远高于阈值；未观察到阈值敏感性，暂不改 |
+| `healthcheck.noisy_z_threshold` 3.0 | 3.0 | 实测最大 z：3.58 / 3.72 / 3.97，均判为高噪声通道（前额为主），符合预期 |
+| `dl.iclabel_min_channels` 16 | 16 | 未做阈值敏感性测试，保持占位 |
+| epoch `tmin/tmax/baseline` | −0.2 / 0.8 / [−0.2, 0] | EEGLAB 保留率 100%；PhysioNet 事件非刺激锁定，窗口合理性待阶段 2 ERP 校准时一并确认 |
+
+### 8.4 实测发现的口径问题（已登记 open-issues）
+
+1. **S001R01 epoch 保留率 0.00**：该文件只有 1 个 T0 事件且位于记录起点，[−0.2, 0.8] s 窗口缺少事件前数据，被 MNE 判为 `NO_DATA`。流水线正常跑完并如实记录，不崩溃。属数据本身特性，非缺陷。
+2. **体检坏道与滤波后坏道不一致**（OI-25）：S001R04 体检判 [AF7, Fp1]，滤波后判 [Fp1]；EEGLAB 体检判 [Fpz]，滤波后判 []。原因是体检作用于原始数据、坏道检测作用于滤波后数据。二者共用判据函数但输入不同，报告须注明口径。
+3. **M-ICA-03 在 PhysioNet 上不可用**（OI-23）：无独立 EOG 时前额代理与目标同源，相关系数恒为 1、差值恒为 0。已改为返回「不可用」并附原因，另提供 `frontal_variance` 诊断量。
+4. **M-ICA-03 在 EEGLAB 上为负值 −0.0938**（OI-23）：剔除 eye blink 成分后 FPz 方差从 5.10e-10 降到 1.70e-10（降 3 倍），但与 EOG 的**相关系数**反而从 0.1366 升到 0.2304。相关系数尺度无关，剔除无关方差会使其升高。已补充 `eog_projected_variance` 诊断量（9.51e-12 → 9.02e-12）如实并列展示。**指标定义本身需用户裁决是否修订**。
+
+## 9. 变更记录
+
+| 日期 | 版本 | 变更 | 原因 | 影响范围 |
+| --- | --- | --- | --- | --- |
+| 2026-11-26 | v1.0 | 从计划书 v0.2 第 5 节拆出；定义 StepRecord schema 与 17 步步骤链；补全五频段占位定义、陷波/带通顺序、各项降级策略与配置 schema | 阶段 0 规范定稿；填补计划书未给出的参数与顺序 | FR-01~05, FR-11；全部参数待校准 |
+| 2026-11-26 | v1.1 | 新增 1.2 通道名规范化与电极位置、1.3 EOG 通道识别（原 1.2/1.3/1.4 顺延为 1.4/1.5/1.6）；元信息增加 `ch_name_mapping`、`eog_channels`，`montage_available` 改为规范化后判定 | 阶段 0 实测发现：PhysioNet 通道名带尾点且大小写不匹配标准 montage（去尾点后仍 28 个落空，大小写归一化后 64 全匹配）；EEGLAB 默认把 EOG1/EOG2 读为 eeg，需 `eog='auto'`。原假设「PhysioNet 无电极位置」错误 | FR-01、FR-03 插值、FR-04 拓扑图、FR-12 降级判据、M-ICA-03；登记 OI-20 / OI-21 |
+| 2026-11-26 | v1.2 | 3.5 写入 OI-02 裁决（默认 ICLabel）与 3.5.1 实测 API 事实、3.5.2 剔除策略；新增第 8 节阶段 1 校准依据；`reject_peak_to_peak_uv` 由占位 150 改为已校准 250 | 用户裁决 OI-02；阶段 1 在三个真实数据文件上实测校准，证据见 outputs/calibration_stage1.json | FR-03、FR-07、M-ICA-03、M-EPO-01；新登记 OI-23 / OI-24 / OI-25 / OI-26 |

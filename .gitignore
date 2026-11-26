@@ -1,0 +1,37 @@
+# 虚拟环境
+.venv/
+venv/
+
+# 测试数据：不入库（体积与版权），只入库哈希清单 scripts/test_data_manifest.json
+data/
+*.edf
+*.set
+*.fdt
+*.fif
+*.gdf
+*.bdf
+
+# 运行产物（outputs 用 /* 而非 /，否则 git 不会下降目录，例外规则失效）
+outputs/*
+!outputs/calibration_stage1.json
+reports/
+repro_bundles/
+*.log
+.pytest_cache/
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+
+# 模型权重：不入库，哈希写入复现包
+*.onnx
+*.pt
+*.pth
+weights/
+
+# 编辑器与系统
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

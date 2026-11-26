@@ -1,0 +1,241 @@
+{
+  "config_seed": 42,
+  "datasets": {
+    "physionet_S001R01": {
+      "total_duration_s": 6.821,
+      "step_durations_s": {
+        "S01_read": 0.191,
+        "S02_healthcheck": 0.024,
+        "S03_notch": 0.226,
+        "S04_bandpass": 0.095,
+        "S05_bads_detect": 0.184,
+        "S06_bads_interpolate": 0.03,
+        "S07_rereference": 0.029,
+        "S08_ica_fit": 5.194,
+        "S09_ica_classify": 0.801,
+        "S10_ica_apply": 0.026,
+        "S11_epoch": 0.016
+      },
+      "step_status": {
+        "S01_read": "ok",
+        "S02_healthcheck": "ok",
+        "S03_notch": "ok",
+        "S04_bandpass": "ok",
+        "S05_bads_detect": "ok",
+        "S06_bads_interpolate": "ok",
+        "S07_rereference": "ok",
+        "S08_ica_fit": "ok",
+        "S09_ica_classify": "ok",
+        "S10_ica_apply": "ok",
+        "S11_epoch": "ok"
+      },
+      "metrics": {
+        "M-HC-01": 0.03125,
+        "M-HC-02": 0,
+        "M-HC-03": 3.7151096430563335,
+        "M-HC-04": 61.0,
+        "M-FIL-01": 35.525451395662266,
+        "M-FIL-02": 0.9999883681400052,
+        "M-BAD-01": 0.9551217913628021,
+        "M-ICA-01": 2,
+        "M-ICA-03": null,
+        "M-ICA-04": 0.5700039033782633,
+        "M-EPO-01": 0.0
+      },
+      "summary": {
+        "n_channels": 64,
+        "sfreq": 160.0,
+        "duration_s": 60.99375,
+        "n_events": 1,
+        "bad_channels_healthcheck": [
+          "Fp1",
+          "Fp2"
+        ],
+        "effective_duration_s": 61.0
+      },
+      "bads_after_filter": [
+        "Fp1",
+        "Fp2"
+      ],
+      "ic_method": "iclabel",
+      "ic_rejected": [
+        {
+          "index": 0,
+          "label": "eye blink",
+          "proba": 0.9970892071723938
+        },
+        {
+          "index": 3,
+          "label": "eye blink",
+          "proba": 0.9493430256843567
+        }
+      ],
+      "epoch_retention": 0.0,
+      "epoch_keep_total": [
+        0,
+        1
+      ],
+      "epoch_reject_reasons": {
+        "NO_DATA": 1
+      },
+      "eog_projected_variance": [
+        null,
+        null
+      ]
+    },
+    "physionet_S001R04": {
+      "total_duration_s": 12.151,
+      "step_durations_s": {
+        "S01_read": 0.026,
+        "S02_healthcheck": 0.046,
+        "S03_notch": 0.06,
+        "S04_bandpass": 0.131,
+        "S05_bads_detect": 0.289,
+        "S06_bads_interpolate": 0.037,
+        "S07_rereference": 0.03,
+        "S08_ica_fit": 10.756,
+        "S09_ica_classify": 0.694,
+        "S10_ica_apply": 0.048,
+        "S11_epoch": 0.022
+      },
+      "step_status": {
+        "S01_read": "ok",
+        "S02_healthcheck": "ok",
+        "S03_notch": "ok",
+        "S04_bandpass": "ok",
+        "S05_bads_detect": "ok",
+        "S06_bads_interpolate": "ok",
+        "S07_rereference": "ok",
+        "S08_ica_fit": "ok",
+        "S09_ica_classify": "ok",
+        "S10_ica_apply": "ok",
+        "S11_epoch": "ok"
+      },
+      "metrics": {
+        "M-HC-01": 0.03125,
+        "M-HC-02": 0,
+        "M-HC-03": 3.5821989565304024,
+        "M-HC-04": 125.0,
+        "M-FIL-01": 36.93166183393367,
+        "M-FIL-02": 0.9999906562409455,
+        "M-BAD-01": 0.9474455304837994,
+        "M-ICA-01": 2,
+        "M-ICA-03": null,
+        "M-ICA-04": 0.7412888257931718,
+        "M-EPO-01": 0.8666666666666667
+      },
+      "summary": {
+        "n_channels": 64,
+        "sfreq": 160.0,
+        "duration_s": 124.99375,
+        "n_events": 30,
+        "bad_channels_healthcheck": [
+          "AF7",
+          "Fp1"
+        ],
+        "effective_duration_s": 125.0
+      },
+      "bads_after_filter": [
+        "Fp1"
+      ],
+      "ic_method": "iclabel",
+      "ic_rejected": [
+        {
+          "index": 0,
+          "label": "eye blink",
+          "proba": 0.9941964149475098
+        },
+        {
+          "index": 13,
+          "label": "muscle artifact",
+          "proba": 0.9288342595100403
+        }
+      ],
+      "epoch_retention": 0.8666666666666667,
+      "epoch_keep_total": [
+        26,
+        30
+      ],
+      "epoch_reject_reasons": {
+        "NO_DATA": 1,
+        "O2": 1,
+        "F7": 2
+      },
+      "eog_projected_variance": [
+        null,
+        null
+      ]
+    },
+    "eeglab_sample": {
+      "total_duration_s": 4.488,
+      "step_durations_s": {
+        "S01_read": 0.058,
+        "S02_healthcheck": 0.041,
+        "S03_notch": 0.041,
+        "S04_bandpass": 0.119,
+        "S05_bads_detect": 0.131,
+        "S06_bads_interpolate": 0.018,
+        "S07_rereference": 0.023,
+        "S08_ica_fit": 3.243,
+        "S09_ica_classify": 0.729,
+        "S10_ica_apply": 0.039,
+        "S11_epoch": 0.037
+      },
+      "step_status": {
+        "S01_read": "ok",
+        "S02_healthcheck": "ok",
+        "S03_notch": "ok",
+        "S04_bandpass": "ok",
+        "S05_bads_detect": "ok",
+        "S06_bads_interpolate": "skipped",
+        "S07_rereference": "ok",
+        "S08_ica_fit": "ok",
+        "S09_ica_classify": "ok",
+        "S10_ica_apply": "ok",
+        "S11_epoch": "ok"
+      },
+      "metrics": {
+        "M-HC-01": 0.03333333333333333,
+        "M-HC-02": 0,
+        "M-HC-03": 3.9680525914568725,
+        "M-HC-04": 238.0,
+        "M-FIL-01": 32.189860515562714,
+        "M-FIL-02": 0.9999957318006686,
+        "M-BAD-01": null,
+        "M-ICA-01": 1,
+        "M-ICA-03": -0.09377927735127112,
+        "M-ICA-04": 0.8863938061400595,
+        "M-EPO-01": 1.0
+      },
+      "summary": {
+        "n_channels": 30,
+        "sfreq": 128.0,
+        "duration_s": 238.3046875,
+        "n_events": 154,
+        "bad_channels_healthcheck": [
+          "Fpz"
+        ],
+        "effective_duration_s": 238.0
+      },
+      "bads_after_filter": [],
+      "ic_method": "iclabel",
+      "ic_rejected": [
+        {
+          "index": 2,
+          "label": "eye blink",
+          "proba": 0.9814121723175049
+        }
+      ],
+      "epoch_retention": 1.0,
+      "epoch_keep_total": [
+        154,
+        154
+      ],
+      "epoch_reject_reasons": {},
+      "eog_projected_variance": [
+        9.513981167628585e-12,
+        9.022662585002163e-12
+      ]
+    }
+  }
+}

@@ -1,0 +1,133 @@
+# EEG 一键分析助手 默认配置
+# 规范来源：specs/02-pipeline.md 第 6 节、specs/03-validation.md 第 1 节
+# 警告：本文件中所有阈值均为【占位值，未校准】。校准流程见 specs/03-validation.md 第 3 节。
+# 修改顺序：先改规范 -> 再改本文件 -> 再改测试 -> 最后改代码。
+
+meta:
+  config_version: "1.0"
+  seed: &seed 42          # 全局唯一随机种子来源，其他位置用 YAML 引用，不得各自写死
+
+io:
+  max_file_size_mb: 200   # 占位，未校准（计划书未给初值，见 OI-13）
+  allowed_extensions: [".edf", ".set"]
+
+healthcheck:
+  flat_std_uv: 0.1        # 占位，未校准
+  flat_min_duration_s: 1.0  # 占位，未校准
+  noisy_z_threshold: 3.0  # 占位，未校准
+  min_channels: 4         # 占位，未校准
+
+preprocess:
+  notch:
+    enabled: true
+    freqs: [50.0]         # 占位；可切 [60.0]
+    alternative_freqs: [60.0]
+    width_hz: 1.0         # 占位，未校准
+  bandpass:
+    l_freq: 1.0           # 占位（计划书 5.3）
+    h_freq: 40.0          # 占位（计划书 5.3）
+    method: "fir"
+    fir_design: "firwin"
+  bads:
+    z_threshold: 3.0      # 占位，未校准
+    corr_threshold: 0.2   # 占位，未校准
+    interpolate: true
+    min_neighbors: 3      # 占位，未校准
+    n_neighbors_for_metric: 4  # 占位，未校准（M-BAD-01 口径）
+  rereference:
+    method: "average"     # 计划书 5.3
+  ica:
+    enabled: true
+    n_components: 20      # 占位，未校准
+    method: "infomax"
+    random_state: *seed
+    max_iter: 500         # 占位，未校准
+    fit_highpass_hz: 1.0  # 占位，未校准
+    min_channels: 8       # 占位，未校准
+  epoch:
+    enabled: true
+    tmin: -0.2            # 占位，未校准
+    tmax: 0.8             # 占位，未校准
+    baseline: [-0.2, 0.0] # 占位，未校准
+    reject_peak_to_peak_uv: 250  # 已校准（阶段1）：PhysioNet S001R04 实测 per-epoch 最大峰峰值第90百分位 250.8 uV；EEGLAB 同阈值保留率 100%
+    event_id: null        # 由数据集事件类型决定，阶段 1 校准
+
+spectrum:
+  method: "welch"
+  fmin: 1.0
+  fmax: 40.0
+  window_s: 4.0           # 占位，未校准
+  bands:                  # 占位定义，计划书未给具体范围（OI-03）
+    delta: [1.0, 4.0]
+    theta: [4.0, 8.0]
+    alpha: [8.0, 12.0]
+    beta: [12.0, 30.0]
+    gamma: [30.0, 40.0]   # 受 40 Hz 低通截断，报告必须注明
+  bandpass_preservation_range: [2.0, 38.0]  # 占位（M-FIL-02 通带口径）
+  specparam:
+    enabled: true
+    peak_threshold: 2.0   # 占位，未校准
+    max_n_peaks: 6        # 占位，未校准
+    alpha_peak_search: [8.0, 12.0]
+
+erp:
+  min_trials: 30          # 占位（计划书 R-ERP-01 初始默认）
+  baseline: [-0.2, 0.0]   # 占位，未校准
+  peak_search_window: [0.05, 0.6]  # 占位，未校准
+  components: []          # 成分名与搜索窗待阶段 2 按数据集校准
+
+metrics:
+  # 三档阈值 [绿下限, 黄下限]；口径与不可用条件见 specs/03-validation.md
+  # 全部【占位，未校准】
+  thresholds:
+    M-HC-01: {direction: lower, green: 0.10, yellow: 0.25}
+    M-HC-02: {direction: lower, green: 0, yellow: 3}
+    M-HC-03: {direction: lower, green: 3.0, yellow: 5.0}
+    M-HC-04: {direction: higher, green: 60, yellow: 30}
+    M-FIL-01: {direction: higher, green: 20, yellow: 10}
+    M-FIL-02: {direction: higher, green: 0.95, yellow: 0.85}
+    M-BAD-01: {direction: higher, green: 0.60, yellow: 0.30}
+    M-ICA-02: {direction: higher, green: 0.80, yellow: 0.60}
+    M-ICA-03: {direction: higher, green: 0.20, yellow: 0.05}
+    M-ICA-04: {direction: higher, green: 0.70, yellow: 0.50}
+    M-EPO-01: {direction: higher, green: 0.80, yellow: 0.60}
+    M-PSD-01: {direction: higher, green: 0.90, yellow: 0.75}
+    M-PSD-02: {direction: higher, green: 3.0, yellow: 1.0}
+    M-ERP-01: {direction: higher, green: 0.70, yellow: 0.40}
+    M-ERP-02: {direction: lower, green: 1.0, yellow: 2.0}
+  informational: ["M-ICA-01", "M-EPO-02"]   # 信息项，不评级
+  uncalibrated: true      # 校准完成后逐项改为 false 并在规范注明依据
+
+interpret:
+  forbidden_words: ["证明", "诊断", "确诊", "表明被试", "显著", "p 值", "显著性", "组间差异", "患有", "疾病"]
+  min_channels_limitation: 32   # 占位（R-LIM-02）
+  psd_refuse_r2: 0.75           # 占位（R-PSD-02）
+  bad_corr_low: 0.30            # 占位（R-BAD-01）
+  var_ratio_low: 0.50           # 占位（R-ICA-02）
+  epoch_keep_low: 0.60          # 占位（R-EPO-01）
+  sme_high: 2.0                 # 占位（R-ERP-02）
+
+dl:
+  ic_method: "iclabel"    # OI-02 已裁决（用户 2026-11-26）：默认 ICLabel，降级规则法
+  ic_threshold: 0.8       # 占位，未校准
+  # 只剔除伪迹类；brain 与 other 不剔除（other 语义不明，自动剔除会误删信号）
+  reject_classes: ["muscle artifact", "eye blink", "heart beat", "line noise", "channel noise"]
+  iclabel_min_channels: 16   # 占位，未校准；低于此值退回规则法
+  rule_corr_threshold: 0.5   # 占位，未校准；规则法：成分与眼电参考相关绝对值阈值
+  rule_kurtosis_threshold: 5.0  # 占位，未校准
+  denoise:
+    enabled: false        # FR-13 默认关闭
+    device: "cpu"         # 计划书 5.5：推理固定 CPU
+    model_sampling_rate: null   # 阶段 5 确定
+    resample_back: true   # 暂定，待决 OI-15
+    weights_path: null
+    weights_sha256: null
+
+repro:
+  tolerance_rel: 1.0e-6   # 占位，待决 OI-12（「指标一致」的容差）
+  include_raw_data: false # 原始数据不入库、不入复现包
+
+ui:
+  show_step_results: true
+  show_execution_log: true
+  mode: "novice"          # novice | expert

@@ -1,0 +1,99 @@
+# 追溯矩阵
+
+版本 v1.2 ｜ 日期 2026-11-26 ｜ 要求来源：计划书 8.1 / 8.2 ｜ 规则：**矩阵不得留空行**，每行必须有规范、测试名、模块。
+
+状态含义：`未实现` = 规范已定稿但代码未写；`未验证` = 已实现但未跑通验收；`已验证` = 测试实际运行通过；`skip(待决)` = 依赖或验收目标待用户裁决。
+**阶段 0 时全部业务需求为「未实现」。阶段 1 后：FR-01 / FR-02 / FR-03 已验证，FR-11 与 NFR-03 / NFR-04 部分已验证，其余仍未实现。**
+
+---
+
+## 1. 功能需求 FR-01 ~ FR-13
+
+| 需求 | 优先级 | 规范文件 | 测试（文件::用例） | 模块 | 阶段 | 状态 |
+| --- | --- | --- | --- | --- | --- | --- |
+| FR-01 | P0 | 01-requirements.md#FR-01；02-pipeline.md 第 1 节 | `tests/test_fr01_io.py::test_fr01_read_physionet_edf`<br>`::test_fr01_read_eeglab_set`<br>`::test_fr01_unsupported_format_message`<br>`::test_fr01_set_missing_fdt_message`<br>`::test_fr01_epoched_set_flag`<br>`::test_fr01_channel_name_normalization`<br>`::test_fr01_montage_after_normalization`<br>`::test_fr01_eog_channels_identified`<br>`tests/test_data_availability.py::test_fr01_dataset_available_and_readable`（4 文件参数化） | `src/reading/loader.py` | 1 | **已验证**（8 项 + 数据可用性 4 项通过） |
+| FR-02 | P0 | 01-requirements.md#FR-02；02-pipeline.md 第 2 节；03-validation.md 1.1 | `tests/test_fr02_healthcheck.py::test_fr02_healthcheck_fields_complete`<br>`::test_fr02_detect_flat_channel`<br>`::test_fr02_detect_noisy_channel`<br>`::test_fr02_no_events_summary`<br>`::test_fr02_healthcheck_does_not_modify_data`<br>`::test_fr02_few_channels_degraded` | `src/healthcheck/checks.py` | 1 | **已验证**（6 项通过） |
+| FR-03 | P0 | 01-requirements.md#FR-03；02-pipeline.md 第 3 节 | `tests/test_fr03_preprocess.py::test_fr03_default_pipeline_runs_unattended`<br>`::test_fr03_filter_and_notch`<br>`::test_fr03_bad_channel_interpolate`<br>`::test_fr03_rereference_average`<br>`::test_fr03_ica_artifact_removal`<br>`::test_fr03_epoching`<br>`::test_fr03_expert_mode_param_override`<br>`::test_fr03_skip_epoch_when_no_events`<br>`::test_fr03_skip_epoch_when_already_epoched`<br>`::test_fr03_invalid_param_rejected`<br>`::test_fr03_invalid_param_above_nyquist`<br>`::test_fr03_notch_disabled_above_nyquist`<br>`::test_fr03_interpolate_degraded_without_montage`<br>`::test_fr03_ica_fallback_without_montage`<br>`::test_fr03_ica_fallback_when_few_channels`<br>`::test_fr03_ica_skipped_when_too_few_channels`<br>`::test_fr03_step_record_fields_complete`（两数据集参数化）<br>`::test_fr03_steps_do_not_mutate_input`<br>`::test_fr03_reproducible_two_runs`<br>`::test_fr03_expert_mode_override_every_step`（7 个参数点参数化，覆盖 S03/S04/S05/S08/S09/S11） | `src/preprocess/`（filters / bads / reference / epoch / ica）、`src/core/step_record.py`、`src/core/pipeline.py` | 1 | **已验证**（25 项通过）；**降级**：已分段输入整链跳过（OI-24） |
+| FR-04 | P0 | 01-requirements.md#FR-04；02-pipeline.md 第 4 节 | `tests/test_fr04_spectrum.py::test_fr04_psd_shape_and_values`<br>`::test_fr04_five_band_power_table`<br>`::test_fr04_band_topomap`<br>`::test_fr04_band_definitions_in_report`<br>`::test_fr04_topomap_unavailable_without_montage` | `src/analysis/spectrum.py` | 2 | 未实现（频段定义占位 OI-03） |
+| FR-05 | P1 | 01-requirements.md#FR-05；02-pipeline.md 第 5 节；03-validation.md 1.7 | `tests/test_fr05_erp.py::test_fr05_condition_average_and_baseline`<br>`::test_fr05_peak_and_latency`<br>`::test_fr05_disabled_when_no_events`<br>`::test_fr05_refuse_when_trials_below_min` | `src/analysis/erp.py` | 2 | 未实现（优先级冲突 OI-04） |
+| FR-06 | P0 | 01-requirements.md#FR-06；05-ui-report.md 第 1 节 | `tests/test_fr06_transparency.py::test_fr06_toggle_off_renders_nothing`<br>`::test_fr06_toggle_on_before_after_figures`<br>`::test_fr06_log_contains_name_params_rationale`<br>`::test_fr06_novice_hides_param_controls`<br>`::test_fr06_expert_allows_param_edit` | `src/ui/` | 3 | 未实现 |
+| FR-07 | P0 | 01-requirements.md#FR-07；03-validation.md 第 1 节 | `tests/test_fr07_metrics.py::test_fr07_metrics_cover_all_steps`<br>`::test_fr07_rag_rating_and_thresholds`<br>`::test_fr07_unavailable_metric_not_faked`<br>`::test_fr07_no_single_blackbox_score` | `src/metrics/` | 2 | 未实现（17 项阈值全未校准） |
+| FR-08 | P0 | 01-requirements.md#FR-08；05-ui-report.md 第 2 节 | `tests/test_fr08_report.py::test_fr08_report_sections_complete`<br>`::test_fr08_report_numbers_match_step_record`<br>`::test_fr08_report_fails_on_mismatch`<br>`::test_fr08_limitations_section_present`<br>`::test_fr08_pdf_export` | `src/export/report.py`、`src/export/templates/` | 3 | 未实现（PDF 依赖待决 OI-11） |
+| FR-09 | P0 | 01-requirements.md#FR-09；04-interpretation.md 全文 | `tests/test_fr09_interpret.py::test_fr09_every_sentence_has_rule_and_evidence`<br>`::test_fr09_refuse_when_insufficient_data`<br>`::test_fr09_forbidden_words_absent`<br>`::test_fr09_numbers_only_from_step_record`<br>`::test_fr09_deterministic_output`<br>`tests/test_fr09_rules.py::test_rule_hc_01` … `::test_rule_lim_05`（20 条规则各一） | `src/interpret/` | 3 | 未实现 |
+| FR-10 | P0 | 01-requirements.md#FR-10；05-ui-report.md 第 3 节 | `tests/test_fr10_repro.py::test_fr10_repro_bundle_contents`<br>`::test_fr10_clean_env_rerun_consistent`<br>`::test_fr10_input_hash_recorded`<br>`::test_fr10_dependency_mismatch_stops` | `src/export/repro.py` | 3 | 未实现（容差待决 OI-12） |
+| FR-11 | P1 | 01-requirements.md#FR-11；02-pipeline.md 1.5 | `tests/test_fr11_input_limits.py::test_fr11_file_size_limit_message`<br>`::test_fr11_corrupt_file_message`<br>`::test_fr11_empty_file_message`<br>`::test_fr11_non_ascii_path`<br>`::test_fr11_missing_file_message`<br>`::test_fr11_unsupported_extension_lists_supported` | `src/reading/loader.py` | 1（读取失败提示）+ 4（完整验收） | **部分已验证**：6 项读取错误提示测试通过；大小上限 200 MB 仍为占位（OI-13） |
+| FR-12 | P1 | 01-requirements.md#FR-12；06-deep-learning.md 第 1 节 | `tests/test_fr12_ic_methods.py::test_fr12_iclabel_default`<br>`::test_fr12_rule_method_switch`<br>`::test_fr12_side_by_side_report`<br>`::test_fr12_fallback_without_montage`<br>`::test_fr12_model_name_and_version_recorded` | `src/preprocess/ica/` | 5 | 未实现（后端已装，权重与推理未验证） |
+| FR-13 | P2 | 01-requirements.md#FR-13；06-deep-learning.md 第 2 节 | `tests/test_fr13_dl_denoise.py::test_fr13_disabled_by_default`<br>`::test_fr13_before_after_comparison`<br>`::test_fr13_weight_hash_in_bundle`<br>`::test_fr13_auto_disable_on_mismatch` | `src/dl/` | 5 | 未实现（torch 未安装） |
+
+## 2. 非功能需求
+
+| 需求 | 规范文件 | 测试 | 模块 | 阶段 | 状态 |
+| --- | --- | --- | --- | --- | --- |
+| NFR-01 性能 | 01-requirements.md#NFR-01 | `tests/test_nfr01_performance.py::test_nfr01_default_pipeline_runtime` | `src/core/`（步骤记录 duration_s）、全流程 | 4 | 未实现（上限 120 s 为占位，OI-16） |
+| NFR-02 可用性 | 01-requirements.md#NFR-02；05-ui-report.md 1.3 | `tests/test_nfr02_usability.py::test_nfr02_no_code_full_flow` | `src/ui/` | 3–4 | 未实现 |
+| NFR-03 可复现 | 01-requirements.md#NFR-03；05-ui-report.md 3.2 | `tests/test_fr03_preprocess.py::test_fr03_reproducible_two_runs`（阶段 1 已落地，比对哈希+指标+参数）<br>`tests/test_nfr03_reproducibility.py::test_nfr03_same_input_same_result`（全流程，阶段 2+） | `src/core/config.py`、`src/core/step_record.py`、`src/export/repro.py` | 1（已部分）–4 | **部分已验证**：阶段 1 步骤链两次运行完全一致；容差待决 OI-12 |
+| NFR-04 可维护 | 01-requirements.md#NFR-04；02-pipeline.md 第 0 节 | `tests/test_fr03_preprocess.py::test_fr03_steps_do_not_mutate_input`（阶段 1 已落地）<br>`tests/test_nfr04_maintainability.py::test_nfr04_steps_are_pure_functions`（全步骤，阶段 2+） | 全部步骤模块 | 1（已部分）–4 | **部分已验证**：陷波/带通/重参考不修改输入；其余步骤待补 |
+
+## 3. 工具验证（计划书 6.2 / 6.4）
+
+| 验证项 | 规范文件 | 测试 | 模块 | 阶段 | 状态 |
+| --- | --- | --- | --- | --- | --- |
+| V-01 坏道检出精确率 | 03-validation.md 2.1 | `tests/test_validation_semisynthetic.py::test_v01_bad_channel_precision` | `src/validation/`（阶段 2 建） | 2 | 未实现（目标占位） |
+| V-02 坏道检出召回率 | 03-validation.md 2.1 | `::test_v02_bad_channel_recall` | `src/validation/` | 2 | 未实现（目标占位） |
+| V-03 恢复信号相关系数 | 03-validation.md 2.1 | `::test_v03_recovery_correlation` | `src/validation/` | 2 | 未实现（目标占位） |
+| V-04 恢复信号 RMSE | 03-validation.md 2.1 | `::test_v04_recovery_rmse` | `src/validation/` | 2 | 未实现（目标占位） |
+| 参考结果对照 | 03-validation.md 2.2 | `tests/test_validation_reference.py::test_erp_peak_latency_vs_reference` | `src/validation/` | 4 | skip(待决 OI-17：无 MATLAB) |
+| 参数扰动稳健性 | 03-validation.md 2.3 | `tests/test_validation_robustness.py::test_param_perturbation_sensitivity` | `src/validation/` | 2–4 | 未实现 |
+| DV-02/03/04 DL 对照 | 06-deep-learning.md 3.1 | `tests/test_dl_validation.py::test_dv02_denoise_correlation`<br>`::test_dv03_denoise_rmse`<br>`::test_dv04_unseen_artifact_behavior` | `src/dl/`、`src/validation/` | 5 | 未实现（目标占位） |
+
+## 4. 骨架与基础设施（阶段 0，已交付）
+
+| 项 | 规范文件 | 测试 | 模块/文件 | 状态 |
+| --- | --- | --- | --- | --- |
+| 配置管理 | 02-pipeline.md 第 6 节 | `tests/test_skeleton.py::test_skeleton_config_loads_required_sections`<br>`::test_skeleton_config_missing_key_raises`<br>`::test_skeleton_config_missing_file_raises`<br>`::test_skeleton_seed_has_single_source`<br>`::test_skeleton_snapshot_is_independent`<br>`::test_skeleton_thresholds_flagged_uncalibrated` | `src/core/config.py`、`config/default.yaml` | **已验证**（7 项中的 6 项，实际运行通过） |
+| 日志 | 02-pipeline.md 第 0 节 | `tests/test_skeleton.py::test_skeleton_logging_setup_writes_file` | `src/core/logging_setup.py` | **已验证** |
+| 数据获取与校验 | 01-requirements.md FR-01 | `tests/test_data_availability.py::test_fr01_dataset_available_and_readable` | `scripts/fetch_test_data.py`、`scripts/test_data_manifest.json` | 见第 6 节实测记录 |
+| 依赖锁定 | 00-constitution.md P2 | 由环境重建验证（阶段 3 复现包测试覆盖） | `requirements.in`、`requirements.lock.txt` | **已生成**（63 个包，Python 3.12.16） |
+
+## 5. 验收清单映射（计划书 8.3）
+
+| 验收项 | 对应测试 | 状态 |
+| --- | --- | --- |
+| 所有 P0 需求验收标准通过 | FR-01/02/03/04/06/07/08/09/10 全部测试 | 未实现 |
+| 默认配置下两个测试数据集均能生成完整报告 | `test_fr03_default_pipeline_runs_unattended` + `test_fr08_report_sections_complete`（EDF 与 SET 各参数化一次） | 未实现（「完整报告」定义待决 OI-06） |
+| 复现包在干净环境重跑，指标一致 | `test_fr10_clean_env_rerun_consistent` | 未实现（容差待决 OI-12） |
+| 半合成验证结果已写入规范和报告 | `test_v01`~`test_v04` + 03-validation.md 变更记录 | 未实现 |
+| 所有解读句子可追溯到规则编号和证据数值 | `test_fr09_every_sentence_has_rule_and_evidence` | 未实现 |
+| 启用 DL 时与经典方法对照结果已写入规范和报告 | `test_fr12_side_by_side_report`、`test_dv02`~`test_dv04` | 未实现 |
+
+## 6. 阶段 0 实测记录
+
+| 项 | 实测结果 | 证据 |
+| --- | --- | --- |
+| Python 解释器 | 项目 venv 使用 CPython 3.12.16（uv 管理）；本机另有 3.13.14 与 3.15.0 | `uv venv --python 3.12 .venv` 输出 |
+| 核心栈导入 | mne 1.13.2 / numpy 2.5.5 / scipy 1.18.1 / matplotlib 3.11.2 / pandas 3.1.1 / streamlit 1.67.0 / specparam 2.0.0rc7 / mne-icalabel 0.10.0 全部导入成功 | venv 内 import 实测 |
+| ICLabel 后端 | onnxruntime 1.32.0、scikit-learn 1.9.1、python-picard 0.8.2 已装 | `uv pip install "mne-icalabel[onnx,ica]"` 输出 |
+| specparam 稳定版 | **不存在**，PyPI 仅 2.0.0rc0–rc7 | PyPI JSON API 实测 |
+| 骨架测试 | 7 passed in 0.05s | `pytest tests/test_skeleton.py -q` |
+| 数据下载与读取 | 见 `scripts/test_data_manifest.json` 与数据可用性测试运行结果 | 阶段 0 数据脚本实测 |
+
+### 6.1 阶段 1 实测记录
+
+| 项 | 实测结果 | 证据 |
+| --- | --- | --- |
+| 全量测试 | **59 passed, 0 failed**（40.08 s） | `pytest -q` |
+| 默认配置无人工干预跑通 | PhysioNet S001R01 6.82 s / S001R04 12.15 s / EEGLAB 4.49 s，各 11 条步骤记录 | `scripts/calibrate_defaults.py` → `outputs/calibration_stage1.json` |
+| 步骤记录字段齐全 | 14 字段全部存在，非 ok 状态均带 reason | `test_fr03_step_record_fields_complete`（两数据集参数化） |
+| 同输入同配置两次运行一致 | 哈希 + 指标 + 参数逐项相同 | `test_fr03_reproducible_two_runs` |
+| 降级路径 | 无事件 / 已分段 / 无电极位置 / 通道很少 / 文件损坏 / 格式不支持 / 空文件 / 超大小 / 陷波≥Nyquist / 非法参数 全部有测试且通过 | FR-01/02/03/11 测试文件 |
+| ICLabel 默认路径 | 两数据集均成功；剔除成分概率 0.929–0.997 | 校准 JSON `ic_rejected` |
+| 参数校准 | `reject_peak_to_peak_uv` 150 → 250，依据实测第 90 百分位 250.8 µV | 02-pipeline.md 第 8.2 节 |
+| 新增测试依赖 | eeglabio 0.1.4、edfio 0.4.18（导出夹具用）；锁文件 66 包 | `requirements.lock.txt` |
+
+## 7. 变更记录
+
+| 日期 | 版本 | 变更 | 原因 | 影响范围 |
+| --- | --- | --- | --- | --- |
+| 2026-11-26 | v1.0 | 建立 FR-01~13、NFR-01~04、工具验证、骨架、验收清单五张映射表，无空行 | 阶段 0 完成标准 | 全部后续阶段 |
+| 2026-11-26 | v1.1 | FR-01 行补 3 个规范化/EOG 测试名并更新状态；FR-11 规范引用改为 02-pipeline 1.5；修正 FR-13 行重复路径笔误；第 6 节补阶段 0 实测记录 | 与 01-requirements v1.1、02-pipeline v1.1 同步；stage-check 追溯检查 | FR-01、FR-11、FR-13 行；矩阵仍无空行（48 行 0 空格，实测） |
+| 2026-11-26 | v1.2 | FR-01/02/03 状态改为已验证并补实际测试名；FR-11、NFR-03、NFR-04 改为部分已验证；新增 6.1 阶段 1 实测记录 | 阶段 1 实现完成，52 项测试实际通过 | FR-01/02/03/11、NFR-03/04；矩阵无空行 |

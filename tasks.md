@@ -1,0 +1,152 @@
+# 任务清单
+
+版本 v1.0 ｜ 日期 2026-11-26 ｜ 来源：计划书 v0.2 第 7 节 ｜ 规则：每完成一项立即更新；实现必须引用需求编号。
+
+勾选含义：`[x]` = 已完成**且已实际验证**；`[ ]` = 未完成。未运行验证的不得勾选。
+详细映射见 `specs/traceability.md`；待决问题见 `specs/open-issues.md`。
+
+---
+
+## 阶段 0：规范定稿 + 项目骨架（当前阶段）
+
+完成标准（计划书）：specs/ 就位，追溯矩阵建好。
+用户追加标准：pytest 空跑通过；数据脚本能下载并读取两个测试数据集；不写任何业务逻辑。
+
+### 0.1 规范文档集
+
+- [x] `specs/00-constitution.md` — 原则 P1~P7、范围硬边界、诚实性约束、冲突裁决顺序
+- [x] `specs/01-requirements.md` — FR-01~13 / NFR-01~04，每条补输入、输出、边界、测试名、模块、阶段
+- [x] `specs/02-pipeline.md` — StepRecord schema、17 步步骤链、读取/体检/预处理/频谱/ERP、配置 schema
+- [x] `specs/03-validation.md` — 17 项质量指标（编号/口径/单位/三档占位阈值/不可用条件）、工具验证、校准流程
+- [x] `specs/04-interpretation.md` — 规则 schema、禁用词表、20 条规则、拒绝优先、逐规则测试要求
+- [x] `specs/05-ui-report.md` — 两个开关与两档模式、报告 8 章节与交叉校验、复现包 6 项内容
+- [x] `specs/06-deep-learning.md` — 模块 A/B、依赖实测事实、降级、6.4 对照验证
+- [x] `specs/traceability.md` — 五张映射表，无空行
+- [x] `specs/open-issues.md` — 计划书矛盾/缺漏/不可行清单与修改建议
+
+### 0.2 项目骨架
+
+- [x] 目录结构（计划书 2.3 / 5.2）：`specs/`、`src/`、`tests/`、`config/`、`scripts/`、`data/`
+- [x] `src/` 子包：core / reading / healthcheck / preprocess / preprocess/ica / analysis / metrics / interpret / export / ui / dl
+- [x] 配置管理 `src/core/config.py` + `config/default.yaml`（全部阈值标注占位未校准）
+- [x] 日志 `src/core/logging_setup.py`
+- [x] pytest 配置（`pyproject.toml`：testpaths / pythonpath / strict-markers / 三个 marker）
+- [x] 依赖锁定：`requirements.in` + `requirements.lock.txt`（63 包，Python 3.12.16）
+- [x] `.gitignore`（数据、权重、venv、运行产物不入库）
+- [x] `plan.md`（骨架落地后的实际技术决策，不复制计划书第 5 节）
+- [x] `README.md`（含如何运行）
+- [x] 骨架冒烟测试 `tests/test_skeleton.py` — **实测 7 passed**
+
+### 0.3 测试数据获取（数据不入库）
+
+- [x] `scripts/fetch_test_data.py`：下载 + SHA256 校验 + mne 读取验证，支持 `--verify-only` / `--force`
+- [x] `scripts/test_data_manifest.json`：真实哈希、大小、来源 URL（入库）
+- [x] `tests/test_data_availability.py`：数据缺失时 skip
+- [x] 实际下载并读取 PhysioNet EDF 与 EEGLAB SET — 结果见 `specs/traceability.md` 第 6 节
+- [ ] EEGdenoiseNet 获取脚本 — **留到阶段 5**（FR-13）
+
+### 0.4 阶段 0 收尾
+
+- [x] 计划书矛盾/缺漏/不可行清单（`specs/open-issues.md`，22 项）
+- [x] 调用 `stage-check` skill 做阶段验收 — 全量测试 11 passed；矩阵 48 行 0 空格；数据 `--verify-only` ALL OK
+- [x] 补记规范修改记录（01-requirements / 02-pipeline / 03-validation / traceability 升 v1.1，含日期、原因、影响）
+- [ ] 用户裁决待决项（**OI-02 阻塞阶段 1**；另建议 OI-01/03/04/06/08/12/17/22）
+- [ ] git 初始化与首次提交（工作区当前不是 git 仓库；总则要求小步提交带需求编号）
+
+### 0.5 与 stage-check 技能阶段表的差异（已记录，以 specs/ 与 tasks.md 为准）
+
+- 技能表把「FR-11 中读取失败的错误提示」划入**阶段 1**；本项目 specs/ 与 tasks.md 按计划书第 7 节把 FR-11 整体放在**阶段 4**，并以 OI-14 建议把基本大小/格式校验提前到阶段 3。
+- 处置：阶段 1 实现 `src/reading/` 时**顺带落地读取失败的可读提示**（与技能表一致，且属 FR-01 边界天然要求），FR-11 的完整验收仍在阶段 4。此差异已提请用户确认。
+
+---
+
+## 阶段 1：读取、体检、预处理（FR-01, FR-02, FR-03 + FR-11 读取失败提示）
+
+完成标准：两个测试数据集默认配置跑通；降级测试通过；步骤记录字段齐全。
+**前置条件已满足**：OI-02 由用户裁决（默认 ICLabel，电极位置缺失或通道太少退回规则法）。
+
+- [x] FR-01 `src/reading/loader.py`：EDF / SET 读取、元信息、不支持格式与缺失 .fdt 的可读提示
+- [x] FR-01 通道名规范化（去尾点 + 大小写不敏感匹配 standard_1020）与 EOG 识别
+- [x] FR-01 API 小例子验证（mne 1.13.2；已分段 SET 走 read_epochs_eeglab 回退）
+- [x] FR-02 `src/healthcheck/checks.py`：体检摘要 14 字段齐全；与坏道检测共用判定函数（OI-05）
+- [x] FR-03 S03 陷波 → S04 带通（陷波先于带通；≥Nyquist 自动禁用）
+- [x] FR-03 S05 坏道检测 → S06 插值（无电极位置 / 邻近不足两种降级）
+- [x] FR-03 S07 平均重参考（重参考前排除坏道）
+- [x] FR-03 S08~S10 ICA 拟合/分类/应用（ICLabel 默认 + 规则法降级 + 通道不足跳过）
+- [x] FR-03 S11 分段（无事件 / 已分段两种跳过路径）
+- [x] FR-03 专家模式参数覆盖与合法性校验（ParamError，不静默纠正）；**每步可改**由 7 个参数点参数化测试覆盖（S03/S04/S05/S08/S09/S11）
+- [x] FR-11 读取失败部分：损坏 / 空文件 / 不存在 / 超大小 / 非 ASCII 路径的可读提示
+- [x] StepRecord 落地 `src/core/step_record.py` + 流水线 `src/core/pipeline.py`，14 字段齐全
+- [x] 指标取值计算 `src/metrics/values.py`（评级与 17 项覆盖性验收留阶段 2）
+- [x] 前后对比图 `src/core/figures.py`（figures 字段实际产出 PNG）
+- [x] 测试：FR-01 八项、FR-02 六项、FR-03 二十五项、FR-11 六项 — **全量 59 passed**
+- [x] NFR-04 纯函数约束测试（`test_fr03_steps_do_not_mutate_input`）
+- [x] NFR-03 同输入同配置两次运行一致（`test_fr03_reproducible_two_runs`，比对哈希+指标+参数）
+- [x] 默认参数校准实测：`scripts/calibrate_defaults.py` → `outputs/calibration_stage1.json`；依据写回 02-pipeline.md 第 8 节
+- [x] `reject_peak_to_peak_uv` 由占位 150 校准为 250（依据：实测第 90 百分位 250.8 µV）
+- [ ] **降级项**：已分段输入（Epochs）的 S03~S11 整链跳过，预处理未实现 — OI-24，待裁决
+- [ ] **待裁决**：M-ICA-03 指标定义缺陷（OI-23）、体检与滤波后坏道口径（OI-25）
+
+## 阶段 2：频谱、ERP、质量指标、半合成验证（FR-04, FR-05, FR-07）
+
+完成标准：指标齐全；验证脚本输出结果；阈值与目标值写回规范。
+**前置条件**：阶段 1 跑通；OI-03（频段定义）、OI-04（ERP 优先级）、OI-10（眼电代理）裁决。
+
+- [ ] FR-04 `src/analysis/spectrum.py`：Welch PSD、五频段功率、拓扑图、频段定义写入报告
+- [ ] FR-04 specparam API 小例子验证（2.0.0rc7，OI-08）
+- [ ] FR-05 `src/analysis/erp.py`：条件平均、基线校正、峰值与潜伏期、无事件置灰
+- [ ] FR-07 `src/metrics/`：17 项指标 + 红黄绿 + 阈值展示，无黑箱总分
+- [ ] M-ERP-02 SME 计算口径查证与小例子验证
+- [ ] `src/validation/`：半合成注入脚本（50 Hz、眼电模板、坏道、慢漂移），真值 manifest
+- [ ] V-01~V-04 首次实测 → 校准阈值与验收目标 → 写回 03-validation.md 并注明依据
+- [ ] NFR-03 同输入同配置两次运行一致性测试
+- [ ] 参数扰动稳健性测试
+
+## 阶段 3：界面、报告、解读、复现包（FR-06, FR-08, FR-09, FR-10）
+
+完成标准：端到端从上传到报告可演示；复现包重跑一致。
+**前置条件**：阶段 2 指标齐全；OI-07（开关作用域）、OI-11（PDF）、OI-12（容差）裁决；建议 OI-14 把 FR-11 基本校验提前到本阶段。
+
+- [ ] FR-06 `src/ui/app.py`：Streamlit 界面、两个开关、初学者/专家两档
+- [ ] FR-09 `src/interpret/`：规则引擎 + 20 条规则 + 禁用词扫描 + 拒绝优先
+- [ ] FR-09 逐规则单元测试（`tests/test_fr09_rules.py`）
+- [ ] FR-08 `src/export/report.py` + Jinja2 模板：8 章节、数值交叉校验、失败即报错
+- [ ] FR-08 PDF 路径（按 OI-11 裁决结果）
+- [ ] FR-10 `src/export/repro.py`：6 项内容、干净环境重跑、依赖版本校验
+- [ ] NFR-02 端到端可用性测试
+- [ ] 两份示例报告（EDF 与 SET 各一份）
+
+## 阶段 4：联调、对照、一致性检查（FR-11, NFR-01~04）
+
+完成标准：验收清单全部通过。
+**前置条件**：OI-17（参考结果对照方案）裁决。
+
+- [ ] FR-11 `src/reading/`：大小上限、损坏/空文件、非 ASCII 路径的可读提示
+- [ ] NFR-01 演示机实测耗时 → 写回 01-requirements.md（当前 120 s 为占位）
+- [ ] 参考结果对照（按 OI-17 裁决方案，明确标注参考来源）
+- [ ] 规范一致性检查：specs / 测试 / 代码三者对齐，矩阵无空行
+- [ ] 计划书 8.3 验收清单逐条核验
+- [ ] 演示视频或文档
+
+## 阶段 5：可选深度学习增强（FR-12, FR-13）
+
+完成标准：对照结果写入规范和报告；权重哈希写入复现包。
+**前置条件**：全部 P0 与 P1 完成（P6）；OI-15、OI-19 裁决。
+
+- [ ] FR-12 ICLabel 权重下载与推理实测（后端已装，权重未验证）
+- [ ] FR-12 规则法实现 + 两方法并列对照 + 模型名与版本记录
+- [ ] FR-12 无电极位置/通道过少自动降级
+- [ ] FR-13 EEGdenoiseNet 获取脚本 + 数据体积与训练资源评估（OI-19）
+- [ ] FR-13 离线训练小型 1D-CNN / 自编码器，导出权重与哈希
+- [ ] FR-13 torch 引入与锁文件更新（当前未安装）
+- [ ] FR-13 CPU 推理、单通道逐道、重采样适配、无法适配自动禁用
+- [ ] DV-02~DV-04 与 ICA 对照评估，失败案例如实写入报告
+- [ ] 训练/测试按被试或数据集划分，避免信息泄漏
+
+---
+
+## 变更记录
+
+| 日期 | 版本 | 变更 | 原因 | 影响范围 |
+| --- | --- | --- | --- | --- |
+| 2026-11-26 | v1.0 | 按计划书第 7 节建立阶段 0~5 任务清单；阶段 0 已完成项据实际运行结果勾选 | 阶段 0 交付 | 全部阶段 |
