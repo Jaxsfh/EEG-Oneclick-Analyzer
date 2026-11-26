@@ -90,6 +90,17 @@ def run(
     figures_dir: str | Path | None = None,
 ) -> tuple[dict[str, Any], StepRecord]:
     with Timer() as timer:
+        if isinstance(data, mne.BaseEpochs) and len(data) == 0:
+            record = StepRecord(
+                step_id="S12_spectrum", order=order, name="频谱分析", requirement="FR-04",
+                params={"input_kind": "epochs"}, status="degraded",
+                reason="分段后无保留 epoch，无法计算 PSD 与频段功率；指标标为不可用。",
+                metrics_after={"M-PSD-01": None, "M-PSD-02": None, "n_epochs": 0},
+                duration_s=timer.elapsed, input_hash=fingerprint(data),
+                output_hash=fingerprint(data), software=software_versions(),
+            )
+            record.duration_s = timer.elapsed
+            return {"available": False, "reason": "无保留 epoch"}, record
         freqs, psd = _psd(data, config)
         names = eeg_names(data)
         psd_eeg = psd

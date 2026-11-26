@@ -1,0 +1,135 @@
+{
+  "reference_source": "真实 EEGLAB 运行（非 MNE 复现、非文献引用）",
+  "matlab_version": "25.2.0.2998904 (R2025b)",
+  "eeglab_version": "2026.1.0",
+  "reference_generated_utc": "2026-11-26T12:50:59Z",
+  "our_versions": {
+    "python": "3.12.16",
+    "platform": "Windows-11-10.0.22000-SP0",
+    "mne": "1.13.2",
+    "numpy": "2.5.5",
+    "scipy": "1.18.1"
+  },
+  "peak_search_window_ms": [
+    50,
+    600
+  ],
+  "rows": [
+    {
+      "condition": "square",
+      "channel": "FPz",
+      "status": "compared",
+      "eeglab_amplitude_uv": 10.405191354546696,
+      "ours_amplitude_uv": 10.334353315996411,
+      "amplitude_diff_uv": -0.07083803855028492,
+      "eeglab_latency_ms": 289.0625,
+      "ours_latency_ms": 289.0625,
+      "latency_diff_ms": 0.0
+    },
+    {
+      "condition": "square",
+      "channel": "Cz",
+      "status": "compared",
+      "eeglab_amplitude_uv": 12.438169584795833,
+      "ours_amplitude_uv": 12.124557519919538,
+      "amplitude_diff_uv": -0.31361206487629545,
+      "eeglab_latency_ms": 343.75,
+      "ours_latency_ms": 343.75,
+      "latency_diff_ms": 0.0
+    },
+    {
+      "condition": "square",
+      "channel": "Pz",
+      "status": "compared",
+      "eeglab_amplitude_uv": 7.655553717073053,
+      "ours_amplitude_uv": 7.789177490208901,
+      "amplitude_diff_uv": 0.13362377313584783,
+      "eeglab_latency_ms": 429.6875,
+      "ours_latency_ms": 429.6875,
+      "latency_diff_ms": 0.0
+    },
+    {
+      "condition": "square",
+      "channel": "Oz",
+      "status": "compared",
+      "eeglab_amplitude_uv": -14.300642027612776,
+      "ours_amplitude_uv": -14.334876279023652,
+      "amplitude_diff_uv": -0.03423425141087577,
+      "eeglab_latency_ms": 398.4375,
+      "ours_latency_ms": 398.4375,
+      "latency_diff_ms": 0.0
+    },
+    {
+      "condition": "rt",
+      "channel": "FPz",
+      "status": "compared",
+      "eeglab_amplitude_uv": -10.313417238560882,
+      "ours_amplitude_uv": -9.920509944893395,
+      "amplitude_diff_uv": 0.3929072936674878,
+      "eeglab_latency_ms": 210.9375,
+      "ours_latency_ms": 203.125,
+      "latency_diff_ms": -7.8125
+    },
+    {
+      "condition": "rt",
+      "channel": "Cz",
+      "status": "compared",
+      "eeglab_amplitude_uv": -11.9062236853548,
+      "ours_amplitude_uv": -11.940653020558953,
+      "amplitude_diff_uv": -0.03442933520415359,
+      "eeglab_latency_ms": 218.75,
+      "ours_latency_ms": 289.0625,
+      "latency_diff_ms": 70.3125
+    },
+    {
+      "condition": "rt",
+      "channel": "Pz",
+      "status": "compared",
+      "eeglab_amplitude_uv": 5.9633139745470745,
+      "ours_amplitude_uv": 5.6240051242252145,
+      "amplitude_diff_uv": -0.33930885032186,
+      "eeglab_latency_ms": 210.9375,
+      "ours_latency_ms": 210.9375,
+      "latency_diff_ms": 0.0
+    },
+    {
+      "condition": "rt",
+      "channel": "Oz",
+      "status": "compared",
+      "eeglab_amplitude_uv": 11.822976105921978,
+      "ours_amplitude_uv": 11.6034847840746,
+      "amplitude_diff_uv": -0.21949132184737685,
+      "eeglab_latency_ms": 218.75,
+      "ours_latency_ms": 210.9375,
+      "latency_diff_ms": -7.8125
+    }
+  ],
+  "summary": {
+    "n_compared": 8,
+    "amplitude_abs_diff_max_uv": 0.3929072936674878,
+    "amplitude_abs_diff_mean_uv": 0.19230561612677277,
+    "latency_abs_diff_max_ms": 70.3125,
+    "latency_abs_diff_mean_ms": 10.7421875,
+    "latency_exact_match_count": 5
+  },
+  "known_method_differences": [
+    "ICA 算法：EEGLAB runica（Extended Infomax，natural gradient，legacy rand('state',0) 固定种子）；Python MNE infomax（extended=True，random_state=42，MT19937）。两者实现与随机数流不同，成分不可一一对应。",
+    "ICA 降维：EEGLAB 用 'pca',20 选项；MNE 用 n_components=20 的 PCA 预白化。口径相近但白化/缩放实现不同。",
+    "ICA 拟合数据：EEGLAB 直接在 1–40 Hz 带通+平均重参考后的连续数据上拟合；Python 在带通数据再做 1 Hz 高通的副本上拟合（本数据带通已含 1 Hz 高通，二者近似等价）。",
+    "ICA 通道：pop_runica 默认 chanind=1:nbchan（含 EOG）；本脚本显式传 EEG 通道（30 个）以对齐 Python picks=eeg 与 EEGLAB 教程惯例。",
+    "成分剔除：两侧都用 ICLabel 概率矩阵，剔除伪迹类且概率>=0.8，brain/other 不剔除。EEGLAB ICLabel 类名为 Brain/Muscle/Eye/Heart/Line Noise/Channel Noise/Other，与 mne-icalabel 的 brain/muscle artifact/eye blink/heart beat/line noise/channel noise/other 一一对应；但 MATLAB 版（matconvnet）与 Python 版（onnxruntime）权重/实现不同，概率值会有差异。",
+    "滤波实现：EEGLAB pop_eegfiltnew 为 Hamming 窗 sinc FIR（零相位 filtfilt），阶数由内置启发式决定；Python MNE 为 firwin 窗 sinc FIR。窗函数与阶数启发式不同，通带/过渡带边缘不同（实测值见 filter 字段）。",
+    "工频陷波：EEGLAB 用 49–51 Hz 带阻 FIR（revfilt=1）；Python MNE notch_filter(method=fir, notch_widths=1)。二者阻带形状不同。",
+    "坏道判据：EEGLAB 惯例 pop_rejchan 峰度归一化 z>5；Python 为噪声 z>3 + 邻域相关<0.2。本数据上 EEGLAB 判据标记 FPz/F3（见 badchan_diagnostic），主变体 A 未插值，变体 B 插值后前额 ERP 明显改变。",
+    "重参考：两侧均为平均参考且排除 EOG（EEGLAB 用 pop_reref(...,'exclude',eogidx)，Python set_eeg_reference('average') 默认 picks=eeg）。",
+    "分段采样网格：EEGLAB pop_epoch([-0.2 0.8]) 在 128 Hz 下实测得 128 点、-203.125~789.062 ms；MNE 源码 epochs.py:639 为 arange(round(tmin*sfreq), round(tmax*sfreq)+1)，即 129 点、-203.125~796.875 ms。末点差 1 个采样（7.8125 ms），峰搜索窗 [50,600] ms 内网格一致。",
+    "基线校正：EEGLAB pop_rmbase([-200 0]) 用 find(times>=-200 & times<=0) 取点（含端点），与 MNE baseline 掩码口径一致；实测校正后基线均值见 baseline_check。",
+    "epoch 拒绝口径：EEGLAB pop_eegthresh/pop_epoch(valuelim) 惯例是绝对幅度阈值；为对齐 Python reject=dict(eeg=250e-6) 的峰峰值口径，本脚本手工计算每 epoch 各 EEG 通道峰峰值再取最大，>250 uV 用 pop_select('notrial') 剔除。",
+    "拒绝与基线顺序：MNE 源码 epochs.py 先 _detrend_offset_decim（含基线）再 _is_good_epoch，即基线后拒绝；本脚本同序（pop_rmbase 后再算峰峰值）。EEGLAB 图形界面惯例常为先拒绝后基线，此处按 Python 口径。",
+    "ERP 峰值定义：与 src/analysis/erp.py 一致，取搜索窗内 |幅值| 最大点的带符号幅值与潜伏期；另附窗内正峰/负峰供参考。",
+    "rt 条件语义：rt 为反应时事件（非刺激锁定），其平均为反应锁定 ERP，不能做刺激相关的认知表述（OI-06）。",
+    "精度：EEGLAB .set 数据为 single，本脚本在 ICA/ERP 计算前转 double；MNE 读取后为 float64。",
+    "环境修正：移除 Biosig 插件路径以避免其 Octave 兼容函数遮蔽 MATLAB 内置函数（实测会破坏 unique(cellstr) 与图形初始化）。"
+  ],
+  "honesty_note": "两侧 ICA 算法与随机种子不同（EEGLAB runica legacy rand state vs MNE infomax seed=42），成分不可一一对应；ICLabel 后端不同（matconvnet vs onnxruntime）。因此峰值差异属预期，本对照用于量化差异并核查量级与符号是否合理，不宣称数值一致。"
+}

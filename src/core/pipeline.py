@@ -34,6 +34,7 @@ class PipelineResult:
     records: list[StepRecord] = field(default_factory=list)
     config_snapshot: dict[str, Any] = field(default_factory=dict)
     analysis: dict[str, Any] = field(default_factory=dict)
+    processed_raw: Any = None
 
     def record(self, step_id: str) -> StepRecord:
         for item in self.records:
@@ -112,7 +113,7 @@ def run_pipeline(
     )
     records.extend(analysis_records)
 
-    return PipelineResult(data, meta, summary, records, frozen, analysis)
+    return PipelineResult(data, meta, summary, records, frozen, analysis, processed_raw=raw)
 
 
 def _run_analysis(

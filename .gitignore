@@ -13,7 +13,12 @@ data/
 
 # 运行产物（outputs 用 /* 而非 /，否则 git 不会下降目录，例外规则失效）
 outputs/*
+# 例外：校准与验证证据入库（specs 引用它们作为依据）
 !outputs/calibration_stage1.json
+!outputs/calibration_multisubject.json
+!outputs/semisynthetic_validation.json
+!outputs/reference_comparison.json
+# outputs/eeglab_reference.json 体积大（含逐点波形），由 scripts/eeglab_reference.m 复现，不入库
 reports/
 repro_bundles/
 *.log
