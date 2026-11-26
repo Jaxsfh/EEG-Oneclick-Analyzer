@@ -211,6 +211,18 @@ def test_fr03_skip_epoch_when_already_epoched(epoched_set, default_config):
     assert "已是分段数据" in result.record("S11_epoch").reason
 
 
+def test_fr03_real_epoched_set_analysis_still_runs(real_epoched_set, default_config):
+    """OI-22/OI-24：用 EEGLAB 自带真实已分段数据，预处理跳过但频谱与 ERP 仍执行。"""
+    result = run_pipeline(real_epoched_set, default_config)
+    assert result.meta["is_epoched"] is True
+    assert result.meta["preprocess_quality_assessable"] is False
+    for step_id in PREPROCESS_IDS[2:]:
+        assert result.record(step_id).status == "skipped"
+    assert result.record("S12_spectrum").status in ("ok", "degraded")
+    assert result.analysis["spectrum"]["input_kind"] == "epochs"
+    assert result.analysis["metrics"]["coverage_complete"] is True
+
+
 def test_fr03_epoched_input_skips_whole_preprocess_chain(epoched_set, default_config):
     """OI-24 裁决：已分段输入只读取+体检+分析，S03~S11 全部不执行。"""
     result = run_pipeline(epoched_set, default_config)

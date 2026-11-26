@@ -80,6 +80,26 @@
       "size_bytes": 352624,
       "url": "https://raw.githubusercontent.com/sccn/eeglab/develop/sample_data/eeglab_data.set"
     },
+    "data/raw/eeglab_sample/eeglab_data_epochs_ica.fdt": {
+      "dataset": "eeglab_sample_epoched",
+      "downloaded_at": "2026-11-26T12:55:30Z",
+      "local_path": "data/raw/eeglab_sample/eeglab_data_epochs_ica.fdt",
+      "note": "真实已分段+已ICA数据，覆盖 OI-22 已分段路径，非派生夹具",
+      "sha256": "466cbea87b0fb2298db291011902000848e10ec265ed982dd54a8fa768d5e11f",
+      "size_bytes": 3932160,
+      "source": "D:\\Develop Software\\Matlab\\toolbox\\eeglab\\sample_data\\eeglab_data_epochs_ica.fdt",
+      "url": "local: EEGLAB sample_data (MATLAB toolbox)"
+    },
+    "data/raw/eeglab_sample/eeglab_data_epochs_ica.set": {
+      "dataset": "eeglab_sample_epoched",
+      "downloaded_at": "2026-11-26T12:55:30Z",
+      "local_path": "data/raw/eeglab_sample/eeglab_data_epochs_ica.set",
+      "note": "真实已分段+已ICA数据，覆盖 OI-22 已分段路径，非派生夹具",
+      "sha256": "8aa47f3d4e6fb6aa3fa3120806e6017e7b652e92d62221fa7115a75e3ed8a699",
+      "size_bytes": 230320,
+      "source": "D:\\Develop Software\\Matlab\\toolbox\\eeglab\\sample_data\\eeglab_data_epochs_ica.set",
+      "url": "local: EEGLAB sample_data (MATLAB toolbox)"
+    },
     "data/raw/physionet_eegmmidb/S001R01.edf": {
       "dataset": "physionet_eegmmidb",
       "downloaded_at": "2026-11-26T09:23:29Z",

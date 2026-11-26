@@ -131,7 +131,16 @@ def load(path: str | Path, config: dict[str, Any], order: int = 1) -> tuple[Any,
             sfreq = float(data.info["sfreq"])
             n_channels = len(data.ch_names)
         else:
-            mapping, unmatched = _normalization_map(data.ch_names)
+            eog_channels = [
+                ch for ch, kind in zip(data.ch_names, data.get_channel_types()) if kind == "eog"
+            ]
+            if not eog_channels:
+                eog_channels = [ch for ch in data.ch_names if ch.upper().startswith("EOG")]
+                if eog_channels:
+                    data.set_channel_types({ch: "eog" for ch in eog_channels})
+            mapping, unmatched = _normalization_map(
+                [ch for ch in data.ch_names if ch not in eog_channels]
+            )
             if mapping:
                 data.rename_channels(mapping)
             try:

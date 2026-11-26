@@ -99,17 +99,27 @@
 ## 阶段 2：频谱、ERP、质量指标、半合成验证（FR-04, FR-05, FR-07）
 
 完成标准：指标齐全；验证脚本输出结果；阈值与目标值写回规范。
-**前置条件**：阶段 1 跑通；OI-03（频段定义）、OI-04（ERP 优先级）、OI-10（眼电代理）裁决。
 
-- [ ] FR-04 `src/analysis/spectrum.py`：Welch PSD、五频段功率、拓扑图、频段定义写入报告
-- [ ] FR-04 specparam API 小例子验证（2.0.0rc7，OI-08）
-- [ ] FR-05 `src/analysis/erp.py`：条件平均、基线校正、峰值与潜伏期、无事件置灰
-- [ ] FR-07 `src/metrics/`：17 项指标 + 红黄绿 + 阈值展示，无黑箱总分
-- [ ] M-ERP-02 SME 计算口径查证与小例子验证
-- [ ] `src/validation/`：半合成注入脚本（50 Hz、眼电模板、坏道、慢漂移），真值 manifest
-- [ ] V-01~V-04 首次实测 → 校准阈值与验收目标 → 写回 03-validation.md 并注明依据
-- [ ] NFR-03 同输入同配置两次运行一致性测试
-- [ ] 参数扰动稳健性测试
+- [x] FR-04 `src/analysis/spectrum.py`：Welch PSD、五频段绝对/相对功率、5 张频段拓扑图、频段定义写入步骤记录
+- [x] FR-04 谱参数化改用 **fooof 1.1.1 + 适配器**（OI-08 裁决），实测 r²=0.9842；支持 Raw 与 Epochs
+- [x] FR-04 相对功率分母改为五频段之和（实测栅格缝隙导致原口径和为 0.81）
+- [x] FR-05 `src/analysis/erp.py`：条件平均、基线校正、峰值与潜伏期、无事件/非分段跳过并说明
+- [x] FR-05 trial 数不足拒绝解读；M-ERP-01 分半信度、M-ERP-02 SME 口径均有独立 numpy 复算比对测试
+- [x] FR-07 `src/metrics/rating.py`：**18 项**指标全覆盖 + 红黄绿 + 取值/阈值/可配置标记，无黑箱总分
+- [x] 流水线扩至 14 步（S12 频谱 / S13 ERP / S14 指标）；已分段输入跳过预处理但仍做分析
+- [x] 修复空 Epochs 导致频谱崩溃（OI-28）
+- [x] 半合成注入验证 `scripts/semisynthetic_validation.py`：50 Hz / 眼电模板 / 坏道 / 慢漂移 + 真值 manifest
+- [x] V-01~V-04 首次实测并写回 03-validation.md 2.1：**V-01 达标，V-02/03/04 未达标**，逐通道 RMSE 归因至漏检 Oz（OI-27）
+- [x] **OI-17 已解决**：本机有 MATLAB R2025b + EEGLAB 2026.1.0，`scripts/eeglab_reference.m` 真实运行 + `scripts/compare_reference.py` 对照
+- [x] 交叉验证实测：8 对通道×条件，幅度差最大 0.393 µV，潜伏期 5/8 完全一致，rt Cz 差 70.31 ms 已归因
+- [x] **多被试校准**：S001~S006 × R01/R04 共 12 文件，`scripts/calibrate_multisubject.py` → `outputs/calibration_multisubject.json`
+- [x] **reject 250 复核**：合并 p90=196.5 µV（单记录 250.8 偏高），但 250 取值成立（合并保留 96.0%、最差被试 89.7%），升级为「6 被试校准」
+- [x] 18 项指标分布写回 03-validation.md 3.1；5 项未达标如实报告并分析原因，**未为达标降阈值**
+- [x] 纳入 EEGLAB 自带**真实已分段数据** `eeglab_data_epochs_ica.set`（80 epochs），替代派生夹具覆盖 OI-22
+- [x] 全量测试 **105 passed**
+- [ ] **待裁决 OI-27**：坏道检测 z 分数掩蔽效应 → 建议改稳健 z（中位数/MAD），修复后重跑 V-01~V-04
+- [ ] 参数扰动稳健性测试（`test_param_perturbation_sensitivity`）— 未实现
+- [ ] NFR-03 全流程两次运行一致性（阶段 1 已覆盖步骤链，全流程待阶段 4）
 
 ## 阶段 3：界面、报告、解读、复现包（FR-06, FR-08, FR-09, FR-10）
 

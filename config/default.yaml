@@ -49,7 +49,7 @@ preprocess:
     tmin: -0.2            # 占位，未校准
     tmax: 0.8             # 占位，未校准
     baseline: [-0.2, 0.0] # 占位，未校准
-    reject_peak_to_peak_uv: 250  # 临时值：单记录校准，待扩样。依据 PhysioNet S001R04 实测 per-epoch 最大峰峰值第90百分位 250.8 uV；EEGLAB 同阈值保留率 100%
+    reject_peak_to_peak_uv: 250  # 已校准（6 被试 S001~S006，299 epochs）：合并保留率 95.98%、最差被试 89.66%；合并 p90=196.5uV。依据 specs/03-validation.md 3.1.1
     event_id: null        # 由数据集事件类型决定，阶段 1 校准
 
 spectrum:

@@ -16,6 +16,7 @@ DATA_ROOT = PROJECT_ROOT / "data" / "raw"
 PHY_R01 = DATA_ROOT / "physionet_eegmmidb" / "S001R01.edf"
 PHY_R04 = DATA_ROOT / "physionet_eegmmidb" / "S001R04.edf"
 EEGLAB_SET = DATA_ROOT / "eeglab_sample" / "eeglab_data.set"
+EEGLAB_EPOCHS = DATA_ROOT / "eeglab_sample" / "eeglab_data_epochs_ica.set"
 
 
 @pytest.fixture(scope="session")
@@ -127,6 +128,14 @@ def unsupported_file(tmp_path):
     out = tmp_path / "data.bdf"
     out.write_bytes(b"placeholder")
     return out
+
+
+@pytest.fixture(scope="session")
+def real_epoched_set() -> Path:
+    """EEGLAB 自带的真实已分段+已ICA数据（非派生夹具），覆盖 OI-22。"""
+    if not EEGLAB_EPOCHS.exists():
+        pytest.skip("真实已分段数据缺失，先运行 scripts/add_local_eeglab_samples.py")
+    return EEGLAB_EPOCHS
 
 
 @pytest.fixture(scope="session")

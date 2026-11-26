@@ -1,6 +1,6 @@
 # 追溯矩阵
 
-版本 v2.0 ｜ 日期 2026-11-26 ｜ 要求来源：计划书 8.1 / 8.2 ｜ 规则：**矩阵不得留空行**，每行必须有规范、测试名、模块。
+版本 v3.0 ｜ 日期 2026-11-26 ｜ 要求来源：计划书 8.1 / 8.2 ｜ 规则：**矩阵不得留空行**，每行必须有规范、测试名、模块。
 
 状态含义：`未实现` = 规范已定稿但代码未写；`未验证` = 已实现但未跑通验收；`已验证` = 测试实际运行通过；`skip(待决)` = 依赖或验收目标待用户裁决。
 **阶段 0 时全部业务需求为「未实现」。阶段 1 后：FR-01 / FR-02 / FR-03 已验证，FR-11 与 NFR-03 / NFR-04 部分已验证，其余仍未实现。**
@@ -15,9 +15,9 @@
 | FR-02 | P0 | 01-requirements.md#FR-02；02-pipeline.md 第 2 节；03-validation.md 1.1 | `tests/test_fr02_healthcheck.py::test_fr02_healthcheck_fields_complete`<br>`::test_fr02_detect_flat_channel`<br>`::test_fr02_detect_noisy_channel`<br>`::test_fr02_no_events_summary`<br>`::test_fr02_healthcheck_does_not_modify_data`<br>`::test_fr02_few_channels_degraded`<br>`::test_fr02_raw_screen_not_rated`<br>`::test_fr02_two_calibers_named_and_distinguished` | `src/healthcheck/checks.py` | 1 | **已验证**（8 项通过）；初筛不评级，M-HC-01 在 S05 |
 | FR-03 | P0 | 01-requirements.md#FR-03；02-pipeline.md 第 3 节 | `tests/test_fr03_preprocess.py::test_fr03_default_pipeline_runs_unattended`<br>`::test_fr03_filter_and_notch`<br>`::test_fr03_bad_channel_interpolate`<br>`::test_fr03_rereference_average`<br>`::test_fr03_ica_artifact_removal`<br>`::test_fr03_epoching`<br>`::test_fr03_expert_mode_param_override`<br>`::test_fr03_skip_epoch_when_no_events`<br>`::test_fr03_skip_epoch_when_already_epoched`<br>`::test_fr03_invalid_param_rejected`<br>`::test_fr03_invalid_param_above_nyquist`<br>`::test_fr03_notch_disabled_above_nyquist`<br>`::test_fr03_interpolate_degraded_without_montage`<br>`::test_fr03_ica_fallback_without_montage`<br>`::test_fr03_ica_fallback_when_few_channels`<br>`::test_fr03_ica_skipped_when_too_few_channels`<br>`::test_fr03_step_record_fields_complete`（两数据集参数化）<br>`::test_fr03_steps_do_not_mutate_input`<br>`::test_fr03_reproducible_two_runs`<br>`::test_fr03_expert_mode_override_every_step`（7 个参数点参数化，覆盖 S03/S04/S05/S08/S09/S11）<br>`::test_fr03_ica_variance_caliber_not_correlation`<br>`::test_fr03_ica_no_eog_marks_limitation`<br>`::test_fr03_epoched_input_skips_whole_preprocess_chain` | `src/preprocess/`（filters / bads / reference / epoch / ica）、`src/core/step_record.py`、`src/core/pipeline.py` | 1 | **已验证**（29 项通过）；已分段输入按 OI-24 裁决整链不预处理 |
 | FR-04 | P0 | 01-requirements.md#FR-04；02-pipeline.md 第 4 节 | `tests/test_fr04_spectrum.py::test_fr04_psd_shape_and_values`<br>`::test_fr04_five_band_power_table`<br>`::test_fr04_band_topomap`<br>`::test_fr04_band_definitions_in_report`<br>`::test_fr04_topomap_unavailable_without_montage`<br>`tests/test_fr04_spectral_param.py::test_fr04_spectral_param_backend_is_fooof`<br>`::test_fr04_spectral_param_adapter_fits_real_psd`<br>`::test_fr04_spectral_param_adapter_reports_unavailable_on_flat_spectrum`<br>`::test_fr04_spectral_param_adapter_rejects_empty_input` | `src/analysis/spectrum.py`、`src/analysis/spectral_param.py`（适配器已交付） | 2 | **部分已验证**：fooof 适配器 4 项通过；完整频谱分析未实现。gamma 30–40 已裁决 |
-| FR-05 | P1 | 01-requirements.md#FR-05；02-pipeline.md 第 5 节；03-validation.md 1.7 | `tests/test_fr05_erp.py::test_fr05_condition_average_and_baseline`<br>`::test_fr05_peak_and_latency`<br>`::test_fr05_disabled_when_no_events`<br>`::test_fr05_refuse_when_trials_below_min` | `src/analysis/erp.py` | 2 | 未实现（优先级冲突 OI-04） |
+| FR-05 | P1 | 01-requirements.md#FR-05；02-pipeline.md 第 5 节；03-validation.md 1.7 | `tests/test_fr05_erp.py::test_fr05_condition_average_and_baseline`<br>`::test_fr05_peak_and_latency`<br>`::test_fr05_disabled_when_no_events`<br>`::test_fr05_refuse_when_trials_below_min` | `src/analysis/erp.py` | 2 | **已验证**（8 项通过）；SME 与分半信度口径有独立复算比对 |
 | FR-06 | P0 | 01-requirements.md#FR-06；05-ui-report.md 第 1 节 | `tests/test_fr06_transparency.py::test_fr06_toggle_off_renders_nothing`<br>`::test_fr06_toggle_on_before_after_figures`<br>`::test_fr06_log_contains_name_params_rationale`<br>`::test_fr06_novice_hides_param_controls`<br>`::test_fr06_expert_allows_param_edit` | `src/ui/` | 3 | 未实现 |
-| FR-07 | P0 | 01-requirements.md#FR-07；03-validation.md 第 1 节 | `tests/test_fr07_metrics.py::test_fr07_metrics_cover_all_steps`<br>`::test_fr07_rag_rating_and_thresholds`<br>`::test_fr07_unavailable_metric_not_faked`<br>`::test_fr07_no_single_blackbox_score` | `src/metrics/` | 2 | 未实现（**18 项**阈值全未校准；指标取值计算已落地，评级与覆盖性验收待阶段 2） |
+| FR-07 | P0 | 01-requirements.md#FR-07；03-validation.md 第 1 节 | `tests/test_fr07_metrics.py::test_fr07_metrics_cover_all_steps`<br>`::test_fr07_rag_rating_and_thresholds`<br>`::test_fr07_unavailable_metric_not_faked`<br>`::test_fr07_no_single_blackbox_score` | `src/metrics/rating.py`、`src/metrics/values.py` | 2 | **已验证**（9 项通过）：18 项全覆盖 + 红黄绿 + 取值/阈值展示，无黑箱总分。**5 项指标实测低于占位阈值，如实标红/黄，未降阈值**（03-validation 3.1.3） |
 | FR-08 | P0 | 01-requirements.md#FR-08；05-ui-report.md 第 2 节 | `tests/test_fr08_report.py::test_fr08_report_sections_complete`<br>`::test_fr08_report_numbers_match_step_record`<br>`::test_fr08_report_fails_on_mismatch`<br>`::test_fr08_limitations_section_present`<br>`::test_fr08_pdf_export` | `src/export/report.py`、`src/export/templates/` | 3 | 未实现（PDF 依赖待决 OI-11） |
 | FR-09 | P0 | 01-requirements.md#FR-09；04-interpretation.md 全文 | `tests/test_fr09_interpret.py::test_fr09_every_sentence_has_rule_and_evidence`<br>`::test_fr09_refuse_when_insufficient_data`<br>`::test_fr09_forbidden_words_absent`<br>`::test_fr09_numbers_only_from_step_record`<br>`::test_fr09_deterministic_output`<br>`tests/test_fr09_rules.py::test_rule_hc_01` … `::test_rule_lim_05`（20 条规则各一） | `src/interpret/` | 3 | 未实现 |
 | FR-10 | P0 | 01-requirements.md#FR-10；05-ui-report.md 第 3 节 | `tests/test_fr10_repro.py::test_fr10_repro_bundle_contents`<br>`::test_fr10_clean_env_rerun_consistent`<br>`::test_fr10_input_hash_recorded`<br>`::test_fr10_dependency_mismatch_stops` | `src/export/repro.py` | 3 | 未实现（容差待决 OI-12） |
@@ -38,11 +38,11 @@
 
 | 验证项 | 规范文件 | 测试 | 模块 | 阶段 | 状态 |
 | --- | --- | --- | --- | --- | --- |
-| V-01 坏道检出精确率 | 03-validation.md 2.1 | `tests/test_validation_semisynthetic.py::test_v01_bad_channel_precision` | `src/validation/`（阶段 2 建） | 2 | 未实现（目标占位） |
-| V-02 坏道检出召回率 | 03-validation.md 2.1 | `::test_v02_bad_channel_recall` | `src/validation/` | 2 | 未实现（目标占位） |
-| V-03 恢复信号相关系数 | 03-validation.md 2.1 | `::test_v03_recovery_correlation` | `src/validation/` | 2 | 未实现（目标占位） |
-| V-04 恢复信号 RMSE | 03-validation.md 2.1 | `::test_v04_recovery_rmse` | `src/validation/` | 2 | 未实现（目标占位） |
-| 参考结果对照 | 03-validation.md 2.2 | `tests/test_validation_reference.py::test_erp_peak_latency_vs_reference` | `src/validation/` | 4 | skip(待决 OI-17：无 MATLAB) |
+| V-01 坏道检出精确率 | 03-validation.md 2.1 | `tests/test_validation_semisynthetic.py::test_v01_bad_channel_precision` | `scripts/semisynthetic_validation.py` | 2 | **已验证：实测 1.0000，达标** |
+| V-02 坏道检出召回率 | 03-validation.md 2.1 | `::test_v02_bad_channel_recall` | `scripts/semisynthetic_validation.py` | 2 | **已验证：实测 0.7500，未达标**（漏检 Oz，OI-27） |
+| V-03 恢复信号相关系数 | 03-validation.md 2.1 | `::test_v03_recovery_correlation` | `scripts/semisynthetic_validation.py` | 2 | **已验证：实测 0.5019，未达标** |
+| V-04 恢复信号 RMSE | 03-validation.md 2.1 | `::test_v04_recovery_rmse` | `scripts/semisynthetic_validation.py` | 2 | **已验证：实测 3.2113× 干净标准差，未达标** |
+| 参考结果对照 | 03-validation.md 2.2 | `tests/test_validation_reference.py::test_erp_peak_latency_vs_reference` 等 5 项 | `scripts/eeglab_reference.m`、`scripts/compare_reference.py` | 2（原计划 4） | **已验证**：真实 EEGLAB 2026.1.0 运行；幅度差最大 0.393 µV，潜伏期 5/8 一致 |
 | 参数扰动稳健性 | 03-validation.md 2.3 | `tests/test_validation_robustness.py::test_param_perturbation_sensitivity` | `src/validation/` | 2–4 | 未实现 |
 | DV-02/03/04 DL 对照 | 06-deep-learning.md 3.1 | `tests/test_dl_validation.py::test_dv02_denoise_correlation`<br>`::test_dv03_denoise_rmse`<br>`::test_dv04_unseen_artifact_behavior` | `src/dl/`、`src/validation/` | 5 | 未实现（目标占位） |
 
@@ -90,6 +90,20 @@
 | 参数校准 | `reject_peak_to_peak_uv` 150 → 250，依据实测第 90 百分位 250.8 µV | 02-pipeline.md 第 8.2 节 |
 | 新增测试依赖 | eeglabio 0.1.4、edfio 0.4.18（导出夹具用）；锁文件 66 包 | `requirements.lock.txt` |
 
+### 6.2 阶段 2 实测记录
+
+| 项 | 实测结果 | 证据 |
+| --- | --- | --- |
+| 全量测试 | **105 passed, 0 failed**（64.69 s） | `pytest -q` |
+| 指标覆盖 | **18/18**，评级分布（EEGLAB）green 11 / yellow 3 / red 0 / info 3 / unavailable 1 | `test_fr07_metrics_cover_all_steps` |
+| 多被试校准 | 6 被试 × R01/R04 = 12 文件，总 77.3 s，单文件最长 14.1 s | `outputs/calibration_multisubject.json` |
+| reject 250 复核 | 合并 299 epochs，p90=196.5 µV；250 µV 合并保留 95.98%、最差被试 89.66% → **升级为 6 被试校准** | 03-validation.md 3.1.1 |
+| 半合成验证 | V-01 **1.0000 达标**；V-02 **0.7500**、V-03 **0.5019**、V-04 **3.2113×** 均**未达标** | `outputs/semisynthetic_validation.json` |
+| 未达标归因 | 漏检 Oz 的 RMSE 4.158e-4 V，是次高通道的 18 倍；排除注入坏道后降至 0.66× 干净标准差 | 03-validation.md 2.1.1，OI-27 |
+| EEGLAB 交叉验证 | MATLAB R2025b + EEGLAB 2026.1.0 真实运行；8 对：幅度差最大 0.393 µV、均值 0.192 µV；潜伏期 5/8 完全一致 | `outputs/reference_comparison.json` |
+| 真实已分段数据 | `eeglab_data_epochs_ica.set` 80 epochs / 32 ch / 128 Hz，sha256 8aa47f3d… | `scripts/add_local_eeglab_samples.py` |
+| 5 项指标低于占位阈值 | M-HC-03、M-ICA-05、M-PSD-02、M-ERP-01、M-ERP-02 —— **如实标红/黄，未降阈值** | 03-validation.md 3.1.3 |
+
 ## 7. 变更记录
 
 | 日期 | 版本 | 变更 | 原因 | 影响范围 |
@@ -98,3 +112,4 @@
 | 2026-11-26 | v1.1 | FR-01 行补 3 个规范化/EOG 测试名并更新状态；FR-11 规范引用改为 02-pipeline 1.5；修正 FR-13 行重复路径笔误；第 6 节补阶段 0 实测记录 | 与 01-requirements v1.1、02-pipeline v1.1 同步；stage-check 追溯检查 | FR-01、FR-11、FR-13 行；矩阵仍无空行（48 行 0 空格，实测） |
 | 2026-11-26 | v1.2 | FR-01/02/03 状态改为已验证并补实际测试名；FR-11、NFR-03、NFR-04 改为部分已验证；新增 6.1 阶段 1 实测记录 | 阶段 1 实现完成，52 项测试实际通过 | FR-01/02/03/11、NFR-03/04；矩阵无空行 |
 | 2026-11-26 | v2.0 | 落实裁决后同步：FR-02 补两口径测试（8 项）、FR-03 补方差口径与已分段整链测试（29 项）、FR-04 新增 fooof 适配器 4 项并改为部分已验证、FR-07 指标数 17→18；6.1 全量测试更新为 68 passed | 用户 7 项裁决 + 计划书 v0.2 变更；代码与测试同步后重跑 | FR-02/03/04/07；矩阵无空行 |
+| 2026-11-26 | v3.0 | FR-04/05/07 改为已验证；V-01~V-04 与参考对照改为已验证并写入实测值（含 3 项未达标）；新增 6.2 阶段 2 实测记录（105 passed、6 被试校准、reject 复核、交叉验证） | 阶段 2 实现与验证完成，全部数值来自实际运行 | FR-04/05/07、工具验证 5 行；矩阵无空行 |
