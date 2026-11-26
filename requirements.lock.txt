@@ -14,6 +14,7 @@ edfio==0.4.18
 eeglabio==0.1.4
 flatbuffers==25.12.19
 fonttools==4.69.1
+fooof==1.1.1
 h11==0.16.0
 idna==3.20
 iniconfig==2.3.1

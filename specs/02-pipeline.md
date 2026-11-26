@@ -1,6 +1,6 @@
 # 02 预处理与分析流水线规范
 
-版本 v1.2 ｜ 日期 2026-11-26 ｜ 来源：计划书 v0.2 第 5 节 ｜ 覆盖：FR-01, FR-02, FR-03, FR-04, FR-05, FR-11, NFR-03, NFR-04
+版本 v2.0 ｜ 日期 2026-11-26 ｜ 来源：计划书 v0.2 第 5 节 ｜ 覆盖：FR-01, FR-02, FR-03, FR-04, FR-05, FR-11, NFR-03, NFR-04
 
 **所有数值参数均为占位值，未经测试数据校准。** 机器可读实例见 `config/default.yaml`，两者必须一致；改参数先改本文件再改 YAML 再改代码。
 
@@ -70,6 +70,8 @@ S01_read → S02_healthcheck → S03_notch → S04_bandpass → S05_bads_detect
 
 **结论**：PhysioNet 数据**并非无电极位置**，规范化后拓扑图与球面插值可用。计划书第 9 节「电极位置缺失」风险只在规范化失败时触发。登记为 OI-20。
 
+**MNE 版本锁定（OI-26 已裁决，用户 2026-11-26：暂不处理）**：`standard_1020` 在 mne 1.13.2 已弃用、1.14 将移除。裁决为**锁定 MNE 版本，升级前再评估**。`requirements.in` 显式钉住 `mne==1.13.2`，锁文件同步。切换到 `colin27_1020` 会改变电极坐标，进而影响插值与拓扑图，须在升级时重新校准。
+
 ### 1.3 EOG 通道识别（阶段 0 实测，强制）
 
 **实测事实**（EEGLAB `eeglab_data.set`）：
@@ -98,13 +100,16 @@ S01_read → S02_healthcheck → S03_notch → S04_bandpass → S05_bads_detect
 
 ---
 
-## 2. 体检（FR-02）
+## 2. 体检（FR-02）——「原始数据初筛」口径
 
 - **只报告，不修改数据**。坏道判定函数与 FR-03 共用，避免两处阈值漂移（OI-05）。
+- **口径命名（OI-25 已裁决，用户 2026-11-26）**：体检产出的坏道清单叫「**原始数据初筛**」，字段 `raw_screen_flat_channels` / `raw_screen_noisy_channels` / `raw_screen_channels`。**初筛结果不进入评级**，只在界面与报告展示。
+- 进入评级的是 S05 滤波后的「**用于插值的坏道**」（`bads_for_interpolation`），M-HC-01 在 S05 取值并评级。详见 03-validation.md 1.1。
 - 平坦通道判据：滑动窗内标准差 < `healthcheck.flat_std_uv`（占位 0.1 µV）且持续 ≥ `flat_min_duration_s`（占位 1 s）。
 - 高噪声通道判据：通道方差在全部通道中的 z 分数 > `healthcheck.noisy_z_threshold`（占位 3.0）。
 - 有效时长：剔除平坦段后的可用秒数。
 - 输出字段清单见 01-requirements.md FR-02，缺字段即验收失败。
+- 报告与界面必须标明「原始数据初筛」与「用于插值的坏道」两个名称，不得混用或让用户误以为二者相同。
 
 ---
 
@@ -123,7 +128,9 @@ S01_read → S02_healthcheck → S03_notch → S04_bandpass → S05_bads_detect
 - 校验：`0 < l_freq < h_freq < sfreq/2`；非法参数拒绝执行并给可读提示，不静默纠正。
 - 指标 `M-FIL-02 通带内谱形保留`：通带（占位 2–38 Hz）内滤波前后 PSD 的相关系数。
 
-### 3.3 坏道检测（S05）与插值（S06）
+### 3.3 坏道检测（S05）与插值（S06）——「用于插值的坏道」口径
+
+- **口径命名（OI-25 已裁决）**：S05 在**滤波后**数据上判定，产出字段 `bads_for_interpolation`。**只有这个口径进入评级**（M-HC-01）。与体检的「原始数据初筛」并存，二者可能不同，报告须分别标明。
 
 - 检测：复用体检的平坦判据 + 方差 z 分数 + 与邻近通道相关性（占位阈值 `bads.corr_threshold=0.2`）。
 - 插值：`preprocess.bads.interpolate=true`，球面样条插值，需电极位置。
@@ -160,20 +167,38 @@ S01_read → S02_healthcheck → S03_notch → S04_bandpass → S05_bads_detect
 - **不剔除** `brain` 与 `other`。理由：`other` 语义不明，自动剔除会误删信号；实测 PhysioNet S001R04 在 0.8 阈值下若含 `other` 会剔除成分 19（other, 0.924），属过度剔除。
 - 判据：类别属伪迹类 **且** `y_pred_proba >= dl.ic_threshold`（占位 0.8）。
 - 规则法判据（降级时用）：成分时间序列与眼电参考（真实 EOG 或前额代理）的相关绝对值 > `dl.rule_corr_threshold`（占位 0.5），或成分峰度/方差 z 分数超阈值。阈值均为占位，待校准。
-- 指标：`M-ICA-01` 剔除成分数、`M-ICA-02` 剔除成分分类概率、`M-ICA-03` 前额通道与眼电相关的下降、`M-ICA-04` 剩余方差保留率。
+- 指标（**计划书 v0.2 已改为 5 项，见 03-validation.md 1.4**）：`M-ICA-01` 剔除成分数、`M-ICA-02` 剔除成分分类概率、`M-ICA-03` **前额通道方差下降比**、`M-ICA-04` **被剔除的 EOG 相关方差**（仅有真实 EOG 时）、`M-ICA-05` 剩余方差保留率。
+- **禁止用相关系数衡量伪迹去除量**（OI-23 已裁决）。报告须并列展示 `frontal_variance` 与 `eog_projected_variance` 的前后值；无 EOG 时注明「前额方差下降不能区分眼电与脑活动」。
 - **M-ICA-03 的眼电参考问题**：两个测试数据集均可能无独立 EOG 通道，需以前额通道（Fp1/Fp2 等）作代理，代理策略与局限必须写入报告（OI-10）。
 
 ### 3.6 分段（S11）
 
-- 参数：`tmin` -0.2 s、`tmax` 0.8 s、`baseline` [-0.2, 0.0]、`reject_peak_to_peak_uv` **250（已校准，依据见第 8.2 节）**。tmin/tmax/baseline 仍为占位，须按事件类型校准。
+- 参数：`tmin` -0.2 s、`tmax` 0.8 s、`baseline` [-0.2, 0.0]、`reject_peak_to_peak_uv` **250（临时值：单记录校准，待扩样）**，依据见第 8.2 节。tmin/tmax/baseline 仍为占位，须按事件类型校准。
 - 无事件 → `status=skipped`，FR-05 置灰。
-- 已分段数据（SET）→ `status=skipped`，原因「输入已是分段数据」（计划书 5.4）。
+- 已分段数据（SET）→ **不做预处理**，见第 3.8 节（OI-24 已裁决）。
 - 指标：`M-EPO-01` epoch 保留率、`M-EPO-02` 拒绝原因分布。
 
 ### 3.7 专家模式
 
 - 每步参数可在专家模式修改（FR-03 验收）。修改后必须重新校验合法性、重跑受影响步骤、更新步骤记录与配置快照。
 - 初学者档只读（FR-06）。
+
+### 3.8 已分段输入的处理范围（OI-24 已裁决，用户 2026-11-26）
+
+**裁决**：**不补 Epochs 版预处理链。** 输入已分段（SET epochs）时：
+
+| 环节 | 是否执行 |
+| --- | --- |
+| 读取（S01） | 执行 |
+| 体检（S02） | 执行（按 epochs 口径） |
+| 预处理 S03~S11 | **不执行**，逐步写 `skipped` 记录并说明原因 |
+| 频谱 / ERP（阶段 2） | **须支持 Epochs 输入**，正常执行 |
+
+**强制报告注明**：已分段输入的报告必须写明「**输入已是分段数据，本工具未对其做预处理，因此无法评价其预处理质量**」。不得让用户误以为数据经过本工具的质量控制。
+
+**对阶段 2 的约束**：`src/analysis/spectrum.py` 与 `src/analysis/erp.py` 必须同时接受 `Raw` 与 `Epochs`；这是阶段 2 的验收条件之一。
+
+**与计划书 5.4 的差异**：计划书原文只说「SET 已是分段数据时跳过分段步骤」，本裁决扩大为跳过整个预处理链。差异已记录，以本规范为准（计划书第 5 行说明：specs/ 为现行权威版本）。
 
 ---
 
@@ -188,10 +213,15 @@ S01_read → S02_healthcheck → S03_notch → S04_bandpass → S05_bads_detect
 | theta | 4–8 | |
 | alpha | 8–12 | R-PSD-01 的谱峰搜索窗 |
 | beta | 12–30 | |
-| gamma | 30–40 | **被 40 Hz 低通截断**，常规 gamma 上限高于此；报告必须注明截断，不得声称完整 gamma |
+| gamma | 30–40 | **OI-03 已裁决（用户 2026-11-26）：gamma 定义为 30–40 Hz**。受 40 Hz 低通截断，报告必须注明截断，不得声称完整 gamma |
 
 - 输出：PSD 矩阵、绝对功率（µV²/Hz 积分）、相对功率（占频段总功率比例）、频段拓扑图。
-- 谱参数化：specparam 拟合 1/f 背景 + 峰。**版本风险**：PyPI 上 specparam 只有 2.0.0rc*，无稳定版（OI-08）；实现前必须在已安装 rc7 上跑通小例子确认 API。
+- 谱参数化：**改用 `fooof==1.1.1`（稳定版），不再用 specparam**（OI-08 已裁决，用户 2026-11-26）。
+  - 裁决依据：PyPI 上 specparam 只有 2.0.0rc0–rc7 预发布版，无稳定版；fooof 1.1.1 是稳定版、纯 Python wheel、依赖仅 numpy + scipy>=0.19（已满足）。
+  - **实测确认（2026-11-26）**：fooof 1.1.1 在 EEGLAB 30 s 片段上跑通，`FOOOF.fit` 得 r²=0.9842、error=0.0682、exponent=1.656、检出 6 个峰。
+  - **已知局限（实测）**：fooof 导入时打印弃用声明——「被 specparam 取代，1.1 功能完整但不再更新」。即所选稳定版是**冻结版本**。适配器封装正是为隔离此风险：将来换后端只改适配器。
+  - **必须用适配器封装**：`src/analysis/spectral_param.py` 对外暴露与后端无关的接口，内部调用 fooof。更换后端只改适配器，不影响 FR-04 与指标计算。
+  - 实现前必须在已安装版本上跑通小例子确认 API，不凭记忆写。
 - 拓扑图需电极位置；缺失 → 降级为不可用并说明，功率表仍输出。
 - 指标：`M-PSD-01` 1/f 拟合优度、`M-PSD-02` 谱峰是否清晰。
 - 频段定义必须写入报告（FR-04 验收硬要求）。
@@ -211,7 +241,7 @@ S01_read → S02_healthcheck → S03_notch → S04_bandpass → S05_bads_detect
 
 ## 6. 配置 schema（`config/default.yaml`）
 
-顶层键：`meta`（config_version, seed）、`io`、`healthcheck`、`preprocess`（notch / bandpass / bads / rereference / ica / epoch）、`spectrum`（bands, specparam）、`erp`、`metrics`（阈值表）、`interpret`、`dl`、`repro`。
+顶层键：`meta`（config_version, seed）、`io`、`healthcheck`、`preprocess`（notch / bandpass / bads / rereference / ica / epoch）、`spectrum`（bands, `spectral_param`）、`erp`、`metrics`（阈值表）、`interpret`、`dl`、`repro`。
 
 约束：
 - 代码中不得出现魔法数字；所有阈值从配置读取（P2）。
@@ -270,3 +300,4 @@ S01_read → S02_healthcheck → S03_notch → S04_bandpass → S05_bads_detect
 | 2026-11-26 | v1.0 | 从计划书 v0.2 第 5 节拆出；定义 StepRecord schema 与 17 步步骤链；补全五频段占位定义、陷波/带通顺序、各项降级策略与配置 schema | 阶段 0 规范定稿；填补计划书未给出的参数与顺序 | FR-01~05, FR-11；全部参数待校准 |
 | 2026-11-26 | v1.1 | 新增 1.2 通道名规范化与电极位置、1.3 EOG 通道识别（原 1.2/1.3/1.4 顺延为 1.4/1.5/1.6）；元信息增加 `ch_name_mapping`、`eog_channels`，`montage_available` 改为规范化后判定 | 阶段 0 实测发现：PhysioNet 通道名带尾点且大小写不匹配标准 montage（去尾点后仍 28 个落空，大小写归一化后 64 全匹配）；EEGLAB 默认把 EOG1/EOG2 读为 eeg，需 `eog='auto'`。原假设「PhysioNet 无电极位置」错误 | FR-01、FR-03 插值、FR-04 拓扑图、FR-12 降级判据、M-ICA-03；登记 OI-20 / OI-21 |
 | 2026-11-26 | v1.2 | 3.5 写入 OI-02 裁决（默认 ICLabel）与 3.5.1 实测 API 事实、3.5.2 剔除策略；新增第 8 节阶段 1 校准依据；`reject_peak_to_peak_uv` 由占位 150 改为已校准 250 | 用户裁决 OI-02；阶段 1 在三个真实数据文件上实测校准，证据见 outputs/calibration_stage1.json | FR-03、FR-07、M-ICA-03、M-EPO-01；新登记 OI-23 / OI-24 / OI-25 / OI-26 |
+| 2026-11-26 | v2.0 | 落实用户 7 项裁决与计划书 v0.2 变更：①ICA 指标改 5 项方差/功率口径（M-ICA-03/04/05）；②新增 3.8 已分段输入只读取+体检+分析、不做预处理，阶段 2 频谱/ERP 须支持 Epochs；③坏道两口径改名「原始数据初筛」/「用于插值的坏道」，只有后者评级；④MNE 锁定 1.13.2，standard_1020 弃用暂不处理；⑤reject 250 标注「临时值：单记录校准，待扩样」；⑥gamma 定为 30–40 Hz；⑦谱参数化改用 fooof 1.1.1 稳定版并要求适配器封装 | 用户 2026-11-26 裁决 OI-23/24/25/26/03/08 及 reject 临时值；计划书 v0.2 第 6.1 节已改 ICA 指标并新增说明「specs/ 为现行权威版本」 | FR-02/03/04/07、M-HC-01、M-ICA-03/04/05、阶段 2 验收条件、依赖锁文件；**含破坏性编号与字段名变更** |
