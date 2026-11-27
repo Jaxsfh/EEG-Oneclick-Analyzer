@@ -1,7 +1,7 @@
 """流水线运行器：按固定顺序执行步骤并收集步骤记录。
 
 规范来源：specs/02-pipeline.md 第 0 节步骤链。
-阶段 1 覆盖 S01_read ~ S11_epoch；S12 起属阶段 2。
+覆盖完整步骤链 S01_read ~ S14_metrics；已分段输入只做读取、体检与 S12~S14。
 """
 
 from __future__ import annotations
@@ -56,7 +56,7 @@ def run_pipeline(
     config: dict[str, Any] | None = None,
     figures_dir: str | Path | None = None,
 ) -> PipelineResult:
-    """默认配置下无需人工干预跑完阶段 1 步骤链（FR-03 验收）。"""
+    """默认配置下无需人工干预跑完完整步骤链 S01~S14（FR-03 验收）。"""
     cfg = config if config is not None else load_config()
     frozen = snapshot(cfg)
 

@@ -1,7 +1,7 @@
-"""阶段 1 落地所需的质量指标取值计算。
+"""质量指标取值计算（FR-07）。
 
 规范来源：specs/03-validation.md 第 1 节。
-范围说明：本模块只计算**指标取值**，红黄绿评级与 17 项覆盖性验收属 FR-07，留阶段 2。
+范围说明：本模块只计算**指标取值**；18 项红黄绿评级与覆盖性验收在 `metrics/rating.py`。
 """
 
 from __future__ import annotations
@@ -148,7 +148,7 @@ def eog_projected_variance(raw: mne.io.BaseRaw, eog_channels: list[str]) -> floa
 
 
 def variance_retention(before: mne.io.BaseRaw, after: mne.io.BaseRaw) -> float | None:
-    """M-ICA-04：剔除后信号方差 / 剔除前信号方差。"""
+    """M-ICA-05：剔除后信号方差 / 剔除前信号方差。"""
     var_before = float(eeg_data(before).var())
     var_after = float(eeg_data(after).var())
     if var_before <= 0:
