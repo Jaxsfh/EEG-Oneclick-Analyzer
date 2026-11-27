@@ -2,10 +2,10 @@
 
 上传 EDF 或 SET 脑电文件，一键完成预处理、频谱和 ERP 分析，导出带解读的报告和可复现包。纯软件网页工具，不涉及硬件采集，不用于临床判断。
 
-> **当前状态：阶段 0–2 已完成（规范与骨架、读取/体检/预处理、频谱/ERP/18 项指标、半合成与 EEGLAB 对照）；阶段 3–5 未实现。**
-> 已可用（Python API，无界面）：EDF/SET 读取、数据体检、陷波/带通/坏道插值/重参考/ICA/分段、频谱与五频段功率、ERP、质量指标与红黄绿评级。
-> **未实现**：界面（FR-06）、报告（FR-08）、解读（FR-09）、复现包（FR-10）、深度学习增强（FR-12/13）。
-> 当前全量测试 **149 项通过**（2026-11-27，无额外环境变量）。
+> **当前状态：阶段 0–3 已完成（规范与骨架、流水线、频谱/ERP/18 项指标、界面、报告、解读、复现包）；阶段 4–5 未实现。**
+> 已可用：EDF/SET 读取、数据体检、陷波/带通/坏道插值/重参考/ICA/分段、频谱与五频段功率、ERP、质量指标与红黄绿评级、Streamlit 界面、HTML/PDF 报告、25 条规则解读、复现包。
+> **未实现**：FR-11 完整验收与 NFR-01~04（阶段 4）、深度学习增强（FR-12/13，阶段 5）。
+> 当前全量测试 **200 项通过**（2026-11-27，无额外环境变量；含干净环境复现测试）。
 
 ---
 
@@ -80,18 +80,29 @@ python -m venv .venv
 .venv/Scripts/python.exe -m pip install -e .
 ```
 
-### 3.4 运行分析（当前无界面）
+### 3.4 启动界面
 
-界面属阶段 3（FR-06），尚未实现。当前可通过 Python API 跑完整流水线：
+```bash
+.venv/Scripts/python.exe -m streamlit run src/ui/app.py
+```
+
+上传 EDF/SET（SET 需同时上传 .fdt）→ 一键分析 → 体检概览/质量评级 →
+两个开关控制「每一步结果」与「执行步骤」→ 下载 HTML/PDF 报告与复现包。
+初学者档隐藏参数；专家档可改带通/坏道/ICA/ICLabel/epoch 参数并重跑。
+
+也可用 Python API：
 
 ```python
 from core.pipeline import run_pipeline
-result = run_pipeline("data/raw/eeglab_sample/eeglab_data.set")
-print([r.step_id for r in result.records])   # S01_read … S14_metrics
+result = run_pipeline("data/raw/eeglab_sample/eeglab_data.set", figures_dir="outputs/demo/figures")
 print(result.analysis["metrics"]["rating_counts"])
 ```
 
-界面实现后入口为 `src/ui/app.py`，届时在此补充启动命令。
+生成两份示例报告（EDF 与 SET）与复现包：
+
+```bash
+.venv/Scripts/python.exe scripts/demo_stage3.py   # 产物在 outputs/demo/（不入库）
+```
 
 ## 4. 目录结构
 
@@ -145,4 +156,4 @@ requirements.lock.txt   精确版本锁定（66 个包；另含本项目 editabl
 
 ## 7. 已知待决问题
 
-见 `specs/open-issues.md`（28 项）。阶段 1 的 OI-02 已裁决（默认 ICLabel）；当前无阻塞阶段 2 的未决项，待裁决的主要是 OI-27（坏道 z 掩蔽效应）与 OI-01/06/11/12/14/15。
+见 `specs/open-issues.md`（28 项）。OI-02（默认 ICLabel）、OI-11（PDF）已处置；待裁决的主要是 OI-27（坏道 z 掩蔽效应）、OI-12（复现容差，当前 1e-6 占位）与 OI-06/14/15 等。
