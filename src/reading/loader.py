@@ -124,7 +124,16 @@ def load(path: str | Path, config: dict[str, Any], order: int = 1) -> tuple[Any,
             if len(data.annotations) == 0:
                 events = np.empty((0, 3), dtype=int)
             else:
-                events = mne.events_from_annotations(data, verbose="ERROR")[0]
+                try:
+                    events = mne.events_from_annotations(data, verbose="ERROR")[0]
+                except ValueError as exc:
+                    descriptions = [str(desc) for desc in data.annotations.description]
+                    if any(not desc.startswith("BAD") for desc in descriptions):
+                        raise InputError(
+                            f"事件标注解析失败：{file_path.name}（{exc}）。"
+                            "请检查事件标注后重试。"
+                        ) from exc
+                    events = np.empty((0, 3), dtype=int)
             event_types = _event_type_counts(data)
             n_events = len(events)
             duration_s = float(data.times[-1])

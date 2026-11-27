@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import shutil
 
+import mne
 import pytest
 
 from reading.loader import InputError, load
@@ -76,3 +77,24 @@ def test_fr01_eog_channels_identified(eeglab_set, default_config):
     types = raw.get_channel_types()
     assert types.count("eog") == 2
     assert types.count("eeg") == 30
+
+
+def test_fr01_edf_with_only_bad_acq_skip_annotation_reads_as_no_events(
+    tmp_path, eeglab_set, default_config
+):
+    """审查 01 M11：EDF 仅含 BAD_ACQ_SKIP 标注时不得抛未捕获 ValueError。"""
+    mne.set_log_level("ERROR")
+    source = mne.io.read_raw_eeglab(eeglab_set, preload=True, eog="auto", verbose="ERROR")
+    short = source.crop(0, 0.5).load_data()
+    short.set_annotations(mne.Annotations([], [], []), verbose="ERROR")
+    path = tmp_path / "bad_marker_only.edf"
+    mne.export.export_raw(path, short, fmt="edf", overwrite=True)
+
+    raw = mne.io.read_raw_edf(path, preload=True, verbose="ERROR")
+    descriptions = [str(ann["description"]) for ann in raw.annotations]
+    assert descriptions == ["BAD_ACQ_SKIP"]
+
+    data, meta, record = load(path, default_config)
+    assert record.step_id == "S01_read"
+    assert meta["n_events"] == 0
+    assert meta["event_types"] == {"BAD_ACQ_SKIP": 1}
