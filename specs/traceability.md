@@ -96,8 +96,8 @@
 | --- | --- | --- |
 | 全量测试 | **105 passed, 0 failed**（64.69 s） | `pytest -q` |
 | 指标覆盖 | **18/18**，评级分布（EEGLAB）green 11 / yellow 3 / red 0 / info 3 / unavailable 1 | `test_fr07_metrics_cover_all_steps` |
-| 多被试校准 | 6 被试 × R01/R04 = 12 文件，总 77.3 s，单文件最长 14.1 s | `outputs/calibration_multisubject.json` |
-| reject 250 复核 | 合并 299 epochs，p90=196.5 µV；250 µV 合并保留 95.98%、最差被试 89.66% → **升级为 6 被试校准** | 03-validation.md 3.1.1 |
+| 多被试校准 | 6 被试 × R01/R04 = 12 个 PhysioNet 文件 + EEGLAB = 13 文件，总 107.6 s，单文件最长 28.8 s | `outputs/calibration_multisubject.json` |
+| reject 250 复核 | 合并 328 epochs（13 文件），p90=194.2 µV；250 µV 合并保留 96.55%、最差被试 89.66% → **升级为 6 被试校准** | 03-validation.md 3.1.1 |
 | 半合成验证 | V-01 **1.0000 达标**；V-02 **0.7500**、V-03 **0.5019**、V-04 **3.2113×** 均**未达标** | `outputs/semisynthetic_validation.json` |
 | 未达标归因 | 漏检 Oz 的 RMSE 4.158e-4 V，是次高通道的 18 倍；排除注入坏道后降至 0.66× 干净标准差 | 03-validation.md 2.1.1，OI-27 |
 | EEGLAB 交叉验证 | MATLAB R2025b + EEGLAB 2026.1.0 真实运行；8 对：幅度差最大 0.393 µV、均值 0.192 µV；潜伏期 5/8 完全一致 | `outputs/reference_comparison.json` |

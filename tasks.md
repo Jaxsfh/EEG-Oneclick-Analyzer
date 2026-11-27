@@ -112,8 +112,8 @@
 - [x] V-01~V-04 首次实测并写回 03-validation.md 2.1：**V-01 达标，V-02/03/04 未达标**，逐通道 RMSE 归因至漏检 Oz（OI-27）
 - [x] **OI-17 已解决**：本机有 MATLAB R2025b + EEGLAB 2026.1.0，`scripts/eeglab_reference.m` 真实运行 + `scripts/compare_reference.py` 对照
 - [x] 交叉验证实测：8 对通道×条件，幅度差最大 0.393 µV，潜伏期 5/8 完全一致，rt Cz 差 70.31 ms 已归因
-- [x] **多被试校准**：S001~S006 × R01/R04 共 12 文件，`scripts/calibrate_multisubject.py` → `outputs/calibration_multisubject.json`
-- [x] **reject 250 复核**：合并 p90=196.5 µV（单记录 250.8 偏高），但 250 取值成立（合并保留 96.0%、最差被试 89.7%），升级为「6 被试校准」
+- [x] **多被试校准**：S001~S006 × R01/R04 = 12 个 PhysioNet 文件 + EEGLAB（共 13 文件），`scripts/calibrate_multisubject.py` → `outputs/calibration_multisubject.json`；输入哈希见 `scripts/calibration_manifest.json`
+- [x] **reject 250 复核**：合并 p90=194.2 µV（单记录 250.8 偏高），但 250 取值成立（合并保留 96.55%、最差被试 89.66%，328 epochs / 13 文件），升级为「6 被试校准」
 - [x] 18 项指标分布写回 03-validation.md 3.1；5 项未达标如实报告并分析原因，**未为达标降阈值**
 - [x] 纳入 EEGLAB 自带**真实已分段数据** `eeglab_data_epochs_ica.set`（80 epochs），替代派生夹具覆盖 OI-22
 - [x] 全量测试 **105 passed**
