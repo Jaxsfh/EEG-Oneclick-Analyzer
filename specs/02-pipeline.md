@@ -1,6 +1,6 @@
 # 02 预处理与分析流水线规范
 
-版本 v2.4 ｜ 日期 2026-11-27 ｜ 来源：计划书 v0.2 第 5 节 ｜ 覆盖：FR-01, FR-02, FR-03, FR-04, FR-05, FR-11, NFR-03, NFR-04
+版本 v2.5 ｜ 日期 2026-11-27 ｜ 来源：计划书 v0.2 第 5 节 ｜ 覆盖：FR-01, FR-02, FR-03, FR-04, FR-05, FR-11, NFR-03, NFR-04
 
 **除明确注明已校准者外，数值参数均为占位值，未经测试数据校准。** 机器可读实例见 `config/default.yaml`，两者必须一致；改参数先改本文件再改 YAML 再改代码。逐项校准状态见 03-validation.md 第 3 节登记表。
 
@@ -107,7 +107,7 @@ S01_read → S02_healthcheck → S03_notch → S04_bandpass → S05_bads_detect
 - 进入评级的是 S05 滤波后的「**用于插值的坏道**」（`bads_for_interpolation`），M-HC-01 在 S05 取值并评级。详见 03-validation.md 1.1。
 - 平坦通道判据：滑动窗内标准差 < `healthcheck.flat_std_uv`（占位 0.1 µV）且持续 ≥ `flat_min_duration_s`（占位 1 s）。
 - 高噪声通道判据：通道方差在全部通道中的 z 分数 > `healthcheck.noisy_z_threshold`（占位 3.0）。
-- 有效时长：剔除平坦段后的可用秒数。
+- 有效时长（M-HC-04）：以 `healthcheck.flat_min_duration_s` 为滑窗，**平坦通道占比低于 `healthcheck.flat_majority_fraction`（占位 0.5）** 的时间计为可用，累计成秒数；平坦通道占比 ≥ 该比例的窗口不计入。该比例是占位参数，未校准（审查 01 M8）。
 - 输出字段清单见 01-requirements.md FR-02，缺字段即验收失败。
 - 报告与界面必须标明「原始数据初筛」与「用于插值的坏道」两个名称，不得混用或让用户误以为二者相同。
 
@@ -315,3 +315,4 @@ S01_read → S02_healthcheck → S03_notch → S04_bandpass → S05_bads_detect
 | 2026-11-26 | v2.2 | 第 4 节补相对功率分母口径（改为五频段之和，原因：频率栅格与频段边界不对齐产生缝隙，实测原口径和为 0.81）与空 Epochs 降级要求；第 5 节补 M-ERP-01 未做 Spearman-Brown 校正、M-ERP-02 采用平均波幅口径解析 SME（峰值口径需 bootstrap，本阶段不实现）、峰值取窗内绝对值最大点 | 阶段 2 实现中实测发现并确定口径；SME 与分半信度均有独立 numpy 复算比对测试 | FR-04、FR-05、M-PSD-*、M-ERP-01/02；报告须注明 SME 口径 |
 | 2026-11-27 | v2.3 | 审查 01 M6：§4 fooof 示例值改为持久化复算值（r²=0.9850 / error=0.0668 / exponent=1.651，证据 `calibration_stage1.json#fooof_example`）；§8.1 耗时更新为 2026-11-27 复跑值；§8.2 reject 依据补 `epoch_ptp_uv` 逐分位数与保留计数指针 | 审查 01 M6 指出引用数值无持久化证据；`scripts/calibrate_defaults.py` 现输出 `epoch_ptp_uv` 与 `fooof_example` 并已重跑 | §4、§8.1、§8.2；其余指标数值未变，仅耗时与证据指针更新 |
 | 2026-11-27 | v2.4 | 审查 01 M14：删除头部「所有数值均为占位」全称声明，改为「除注明已校准者外」；删除 reject 的「临时值 / 单记录校准」标签，统一为「已校准：6 被试」；§8.2 校准说明改为 6 被试样本并保留泛化性限制 | 与 S2 更正后的样本描述一致；逐项校准状态登记在 03-validation.md 第 3 节并由测试守卫 | 头部、3.6、8.2；无参数值变更 |
+| 2026-11-27 | v2.5 | 审查 01 M8：§2 有效时长口径写明「滑窗内平坦通道占比 < `healthcheck.flat_majority_fraction`（占位 0.5）的时间累计」，0.5 移入 config | 审查 01 M8 指出 0.5 为硬编码魔法数字且规范口径与代码不一致 | §2、M-HC-04；口径参数变为可配置 |

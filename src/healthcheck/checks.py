@@ -14,8 +14,6 @@ from core.config import get
 from core.step_record import StepRecord, Timer, fingerprint, software_versions
 from reading.loader import eeg_data, eeg_names
 
-FLAT_MAJORITY_FRACTION = 0.5
-
 
 def _window_std(data: np.ndarray, window: int) -> np.ndarray:
     n_samples = data.shape[1]
@@ -79,20 +77,21 @@ def detect_bad_channels(raw: mne.io.BaseRaw, config: dict[str, Any]) -> dict[str
 
 
 def effective_duration_s(raw: mne.io.BaseRaw, config: dict[str, Any], flat_mask: np.ndarray) -> float:
-    """可用时长口径：平坦通道占比 < 50% 的时间累计秒数（占位口径，待校准）。"""
+    """可用时长口径：滑窗内平坦通道占比 < `healthcheck.flat_majority_fraction` 的时间累计秒数。"""
     if flat_mask.size == 0:
         return float(raw.times[-1])
+    fraction = float(get(config, "healthcheck.flat_majority_fraction"))
     window = max(1, int(float(get(config, "healthcheck.flat_min_duration_s")) * raw.info["sfreq"]))
     data = eeg_data(raw)
     n_samples = data.shape[1]
     if window >= n_samples:
-        usable = float(flat_mask.mean()) < FLAT_MAJORITY_FRACTION
+        usable = float(flat_mask.mean()) < fraction
         return float(raw.times[-1]) if usable else 0.0
     starts = list(range(0, n_samples - window + 1, max(1, window // 2)))
     covered = np.zeros(n_samples, dtype=bool)
     for start in starts:
         window_flat = (data[:, start : start + window].std(axis=1) < float(get(config, "healthcheck.flat_std_uv")) * 1e-6)
-        if window_flat.mean() < FLAT_MAJORITY_FRACTION:
+        if window_flat.mean() < fraction:
             covered[start : start + window] = True
     return float(covered.sum() / raw.info["sfreq"])
 

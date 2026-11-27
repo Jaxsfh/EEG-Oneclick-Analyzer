@@ -6,8 +6,9 @@ import mne
 import numpy as np
 import pytest
 
+from core.config import load_config
 from core.pipeline import run_pipeline
-from healthcheck.checks import detect_bad_channels, run
+from healthcheck.checks import detect_bad_channels, effective_duration_s, run
 from metrics.rating import build_table
 from reading.loader import eeg_names, load
 
@@ -155,3 +156,20 @@ def test_fr02_epoched_summary_uncomputed_fields_none(epoched_set, default_config
     assert set(summary["uncomputed_fields"]) == {
         "raw_screen_flat_channels", "raw_screen_noisy_channels", "max_variance_z",
     }
+
+
+def test_fr02_effective_duration_uses_configured_flat_fraction(make_synthetic_raw):
+    """审查 01 M8：有效时长的平坦通道占比阈值来自 config，且改动确实生效。"""
+    raw = make_synthetic_raw(n_channels=4, duration=10.0, kind="noise")
+    data = raw.get_data().copy()
+    data[[0, 1]] = 0.0
+    injected = mne.io.RawArray(data, raw.info.copy(), verbose="ERROR")
+    detection = detect_bad_channels(injected, load_config())
+    assert set(detection["flat_channels"]) == set(eeg_names(injected)[:2])
+
+    strict = load_config()
+    strict["healthcheck"]["flat_majority_fraction"] = 0.5
+    relaxed = load_config()
+    relaxed["healthcheck"]["flat_majority_fraction"] = 0.6
+    assert effective_duration_s(injected, strict, detection["flat_mask"]) == 0.0
+    assert effective_duration_s(injected, relaxed, detection["flat_mask"]) > 9.0

@@ -59,7 +59,8 @@
   - `tests/test_fr02_healthcheck.py::test_fr02_mhc03_unavailable_when_fewer_than_three_channels`（1/2 通道参数化）
   - `tests/test_fr02_healthcheck.py::test_fr02_mhc03_unavailable_when_variances_equal`
   - `tests/test_fr02_healthcheck.py::test_fr02_epoched_summary_uncomputed_fields_none`
-- **状态**：**已验证**（2026-11-27，12 项通过）。M-HC-03 在通道数 < 3 或方差全相等时返回 None 并标 unavailable。
+  - `tests/test_fr02_healthcheck.py::test_fr02_effective_duration_uses_configured_flat_fraction`
+- **状态**：**已验证**（2026-11-27，13 项通过）。M-HC-03 在通道数 < 3 或方差全相等时返回 None 并标 unavailable。
 
 ### FR-03 预处理
 

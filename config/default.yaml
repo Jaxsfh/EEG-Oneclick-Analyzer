@@ -14,6 +14,7 @@ io:
 healthcheck:
   flat_std_uv: 0.1        # 占位，未校准
   flat_min_duration_s: 1.0  # 占位，未校准
+  flat_majority_fraction: 0.5  # 占位，未校准；滑窗内平坦通道占比低于此值的时间计为可用（M-HC-04 口径）
   noisy_z_threshold: 3.0  # 占位，未校准
   min_channels: 4         # 占位，未校准
 
