@@ -41,7 +41,11 @@ def test_skeleton_snapshot_is_independent(default_config):
 
 
 def test_skeleton_thresholds_flagged_uncalibrated(default_config):
-    assert get(default_config, "metrics.uncalibrated") is True
+    """审查 01 M14：校准标记逐项登记，不再使用全局布尔值。"""
+    thresholds = get(default_config, "metrics.thresholds")
+    assert thresholds
+    assert all(entry.get("calibrated") is False for entry in thresholds.values())
+    assert get(default_config, "preprocess.epoch.reject_peak_to_peak_uv_calibrated") is True
 
 
 def test_skeleton_logging_setup_writes_file(tmp_path):

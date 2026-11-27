@@ -1,6 +1,6 @@
 # EEG 一键分析助手 默认配置
 # 规范来源：specs/02-pipeline.md 第 6 节、specs/03-validation.md 第 1 节
-# 警告：本文件中所有阈值均为【占位值，未校准】。校准流程见 specs/03-validation.md 第 3 节。
+# 警告：除注明已校准者外，其余阈值均为【占位值，未校准】。校准状态逐项登记在 specs/03-validation.md 第 3 节。
 # 修改顺序：先改规范 -> 再改本文件 -> 再改测试 -> 最后改代码。
 
 meta:
@@ -50,6 +50,7 @@ preprocess:
     tmax: 0.8             # 占位，未校准
     baseline: [-0.2, 0.0] # 占位，未校准
     reject_peak_to_peak_uv: 250  # 已校准（6 被试 S001~S006 × R01/R04 + EEGLAB，13 文件 / 328 epochs）：合并保留率 96.55%、最差被试 89.66%；合并 p90=194.2uV。依据 specs/03-validation.md 3.1.1
+    reject_peak_to_peak_uv_calibrated: true  # 逐项校准标记；与 specs/03-validation.md 第 3 节登记表一致（测试守卫）
     event_id: null        # 由数据集事件类型决定，阶段 1 校准
 
 spectrum:
@@ -80,26 +81,25 @@ erp:
 
 metrics:
   # 三档阈值 [绿下限, 黄下限]；口径与不可用条件见 specs/03-validation.md
-  # 全部【占位，未校准】
+  # 逐项校准标记：calibrated 字段；与 specs/03-validation.md 第 3 节登记表一致（测试守卫）
   thresholds:
-    M-HC-01: {direction: lower, green: 0.10, yellow: 0.25}
-    M-HC-02: {direction: lower, green: 0, yellow: 3}
-    M-HC-03: {direction: lower, green: 3.0, yellow: 5.0}
-    M-HC-04: {direction: higher, green: 60, yellow: 30}
-    M-FIL-01: {direction: higher, green: 20, yellow: 10}
-    M-FIL-02: {direction: higher, green: 0.95, yellow: 0.85}
-    M-BAD-01: {direction: higher, green: 0.60, yellow: 0.30}
-    M-ICA-02: {direction: higher, green: 0.80, yellow: 0.60}
-    M-ICA-03: {direction: higher, green: 0.20, yellow: 0.05}   # 前额通道方差下降比（OI-23 方差口径）
-    M-ICA-05: {direction: higher, green: 0.70, yellow: 0.50}   # 剩余方差保留率（原 M-ICA-04 顺延）
-    M-EPO-01: {direction: higher, green: 0.80, yellow: 0.60}
-    M-PSD-01: {direction: higher, green: 0.90, yellow: 0.75}
-    M-PSD-02: {direction: higher, green: 3.0, yellow: 1.0}
-    M-ERP-01: {direction: higher, green: 0.70, yellow: 0.40}
-    M-ERP-02: {direction: lower, green: 1.0, yellow: 2.0}
+    M-HC-01: {direction: lower, green: 0.10, yellow: 0.25, calibrated: false}
+    M-HC-02: {direction: lower, green: 0, yellow: 3, calibrated: false}
+    M-HC-03: {direction: lower, green: 3.0, yellow: 5.0, calibrated: false}
+    M-HC-04: {direction: higher, green: 60, yellow: 30, calibrated: false}
+    M-FIL-01: {direction: higher, green: 20, yellow: 10, calibrated: false}
+    M-FIL-02: {direction: higher, green: 0.95, yellow: 0.85, calibrated: false}
+    M-BAD-01: {direction: higher, green: 0.60, yellow: 0.30, calibrated: false}
+    M-ICA-02: {direction: higher, green: 0.80, yellow: 0.60, calibrated: false}
+    M-ICA-03: {direction: higher, green: 0.20, yellow: 0.05, calibrated: false}   # 前额通道方差下降比（OI-23 方差口径）
+    M-ICA-05: {direction: higher, green: 0.70, yellow: 0.50, calibrated: false}   # 剩余方差保留率（原 M-ICA-04 顺延）
+    M-EPO-01: {direction: higher, green: 0.80, yellow: 0.60, calibrated: false}
+    M-PSD-01: {direction: higher, green: 0.90, yellow: 0.75, calibrated: false}
+    M-PSD-02: {direction: higher, green: 3.0, yellow: 1.0, calibrated: false}
+    M-ERP-01: {direction: higher, green: 0.70, yellow: 0.40, calibrated: false}
+    M-ERP-02: {direction: lower, green: 1.0, yellow: 2.0, calibrated: false}
   informational: ["M-ICA-01", "M-ICA-04", "M-EPO-02"]   # 信息项，不评级（M-ICA-04 量纲依赖数据尺度）
   # M-HC-01 坏道比例：口径为「用于插值的坏道」，在 S05 取值并评级；S02「原始数据初筛」不评级（OI-25）
-  uncalibrated: true      # 校准完成后逐项改为 false 并在规范注明依据
 
 interpret:
   forbidden_words: ["证明", "诊断", "确诊", "表明被试", "显著", "p 值", "显著性", "组间差异", "患有", "疾病"]

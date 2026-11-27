@@ -1,8 +1,8 @@
 # 02 预处理与分析流水线规范
 
-版本 v2.3 ｜ 日期 2026-11-27 ｜ 来源：计划书 v0.2 第 5 节 ｜ 覆盖：FR-01, FR-02, FR-03, FR-04, FR-05, FR-11, NFR-03, NFR-04
+版本 v2.4 ｜ 日期 2026-11-27 ｜ 来源：计划书 v0.2 第 5 节 ｜ 覆盖：FR-01, FR-02, FR-03, FR-04, FR-05, FR-11, NFR-03, NFR-04
 
-**所有数值参数均为占位值，未经测试数据校准。** 机器可读实例见 `config/default.yaml`，两者必须一致；改参数先改本文件再改 YAML 再改代码。
+**除明确注明已校准者外，数值参数均为占位值，未经测试数据校准。** 机器可读实例见 `config/default.yaml`，两者必须一致；改参数先改本文件再改 YAML 再改代码。逐项校准状态见 03-validation.md 第 3 节登记表。
 
 ---
 
@@ -173,7 +173,7 @@ S01_read → S02_healthcheck → S03_notch → S04_bandpass → S05_bads_detect
 
 ### 3.6 分段（S11）
 
-- 参数：`tmin` -0.2 s、`tmax` 0.8 s、`baseline` [-0.2, 0.0]、`reject_peak_to_peak_uv` **250（临时值：单记录校准，待扩样）**，依据见第 8.2 节。tmin/tmax/baseline 仍为占位，须按事件类型校准。
+- 参数：`tmin` -0.2 s、`tmax` 0.8 s、`baseline` [-0.2, 0.0]、`reject_peak_to_peak_uv` **250（已校准：6 被试，依据第 8.2 节）**。tmin/tmax/baseline 仍为占位，须按事件类型校准。
 - 无事件 → `status=skipped`，FR-05 置灰。
 - 已分段数据（SET）→ **不做预处理**，见第 3.8 节（OI-24 已裁决）。
 - 指标：`M-EPO-01` epoch 保留率、`M-EPO-02` 拒绝原因分布。
@@ -280,9 +280,9 @@ S01_read → S02_healthcheck → S03_notch → S04_bandpass → S05_bads_detect
 
 | 参数 | 原占位值 | 校准值 | 依据 |
 | --- | --- | --- | --- |
-| `preprocess.epoch.reject_peak_to_peak_uv` | 150 | **250（临时值：单记录校准，待扩样）** | PhysioNet S001R04 实测 per-epoch 最大峰峰值分布：中位数 190.2 µV、第 90 百分位 250.8 µV、最大 276.0 µV。150 µV 只保留 3/29；取第 90 百分位附近的 250 µV 保留 26/29。EEGLAB 在 250 µV 下保留率仍为 100%（154/154），未因放宽而损失质量。证据：`outputs/calibration_stage1.json` 的 `datasets.*.epoch_ptp_uv`（逐分位数与保留计数） |
+| `preprocess.epoch.reject_peak_to_peak_uv` | 150 | **250（已校准：6 被试）** | PhysioNet S001R04 实测 per-epoch 最大峰峰值分布：中位数 190.2 µV、第 90 百分位 250.8 µV、最大 276.0 µV。150 µV 只保留 3/29；取第 90 百分位附近的 250 µV 保留 26/29。EEGLAB 在 250 µV 下保留率仍为 100%（154/154），未因放宽而损失质量。证据：`outputs/calibration_stage1.json` 的 `datasets.*.epoch_ptp_uv`（逐分位数与保留计数） |
 
-**校准说明**：阈值依据实测分布的分位数确定，不是为了让保留率达标而反推。单被试样本量有限，跨被试泛化性未验证。
+**校准说明**：阈值依据实测分布的分位数确定，不是为了让保留率达标而反推。样本为 6 个被试的 12 个 PhysioNet 文件 + EEGLAB（328 epochs）；人群与采集条件仍有限，泛化性未验证。
 
 ### 8.3 保留为占位的参数（未校准，附实测观察）
 
@@ -314,3 +314,4 @@ S01_read → S02_healthcheck → S03_notch → S04_bandpass → S05_bads_detect
 | 2026-11-26 | v2.1 | 第 8.1 节按新口径重跑并更新实测表（M-ICA-03 方差下降比 0.856/0.771/0.667，M-ICA-04 EEGLAB 4.91e-13 V²、PhysioNet 不可用）；8.4 改为裁决落地记录并新增 fooof 弃用声明事实；8.2 reject 250 标注临时值 | 代码与测试同步新口径后重跑校准，证据 outputs/calibration_stage1.json；全量 68 passed | 第 8 节实测数据；无新增需求变更 |
 | 2026-11-26 | v2.2 | 第 4 节补相对功率分母口径（改为五频段之和，原因：频率栅格与频段边界不对齐产生缝隙，实测原口径和为 0.81）与空 Epochs 降级要求；第 5 节补 M-ERP-01 未做 Spearman-Brown 校正、M-ERP-02 采用平均波幅口径解析 SME（峰值口径需 bootstrap，本阶段不实现）、峰值取窗内绝对值最大点 | 阶段 2 实现中实测发现并确定口径；SME 与分半信度均有独立 numpy 复算比对测试 | FR-04、FR-05、M-PSD-*、M-ERP-01/02；报告须注明 SME 口径 |
 | 2026-11-27 | v2.3 | 审查 01 M6：§4 fooof 示例值改为持久化复算值（r²=0.9850 / error=0.0668 / exponent=1.651，证据 `calibration_stage1.json#fooof_example`）；§8.1 耗时更新为 2026-11-27 复跑值；§8.2 reject 依据补 `epoch_ptp_uv` 逐分位数与保留计数指针 | 审查 01 M6 指出引用数值无持久化证据；`scripts/calibrate_defaults.py` 现输出 `epoch_ptp_uv` 与 `fooof_example` 并已重跑 | §4、§8.1、§8.2；其余指标数值未变，仅耗时与证据指针更新 |
+| 2026-11-27 | v2.4 | 审查 01 M14：删除头部「所有数值均为占位」全称声明，改为「除注明已校准者外」；删除 reject 的「临时值 / 单记录校准」标签，统一为「已校准：6 被试」；§8.2 校准说明改为 6 被试样本并保留泛化性限制 | 与 S2 更正后的样本描述一致；逐项校准状态登记在 03-validation.md 第 3 节并由测试守卫 | 头部、3.6、8.2；无参数值变更 |

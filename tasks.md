@@ -90,7 +90,7 @@
 - [x] **OI-08 已裁决落地**：fooof 1.1.1 实测可用（复算持久化 r²=0.9850，证据 `outputs/calibration_stage1.json#fooof_example`），适配器 `src/analysis/spectral_param.py` + 4 项测试
 - [x] **OI-26 已裁决落地**：`requirements.in` 钉住 `mne==1.13.2`
 - [x] **OI-03 / OI-04 已裁决写入规范**：gamma 30–40 Hz；报告支持没有 ERP 部分（阶段 3 实现）
-- [x] reject 250 标注「临时值：单记录校准，待扩样」
+- [x] reject 250 的校准状态定为「6 被试校准」（S001~S006 × R01/R04 + EEGLAB，328 epochs），不再使用「临时值 / 单记录」标签
 - [x] git init + 基线提交（fcbabe3），此后按需求编号小步提交
 - [x] 裁决后重跑校准与全量测试 — **68 passed**，证据 `outputs/calibration_stage1.json`
 - [ ] **待用户确认**：specparam 已被 fooof 取代但仍安装在环境中且未使用，是否移除

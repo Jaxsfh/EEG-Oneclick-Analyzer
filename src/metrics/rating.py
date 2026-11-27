@@ -80,7 +80,6 @@ def build_table(records: list[StepRecord], config: dict[str, Any]) -> list[dict[
     by_step = {record.step_id: record for record in records}
     thresholds = get(config, "metrics.thresholds")
     informational = set(get(config, "metrics.informational"))
-    uncalibrated = bool(get(config, "metrics.uncalibrated"))
     table: list[dict[str, Any]] = []
 
     for metric_id, meta in METRIC_REGISTRY.items():
@@ -92,6 +91,7 @@ def build_table(records: list[StepRecord], config: dict[str, Any]) -> list[dict[
             value = metrics.get(metric_id)
         spec = None if metric_id in informational else thresholds.get(metric_id)
         rating = rate_value(value, spec)
+        calibrated = bool(spec.get("calibrated", False)) if spec else False
         reason = None
         if rating == "unavailable":
             reason = (
@@ -109,8 +109,8 @@ def build_table(records: list[StepRecord], config: dict[str, Any]) -> list[dict[
             "thresholds": spec,
             "rating": rating,
             "configurable": True,
-            "calibrated": not uncalibrated,
-            "calibration_note": "占位阈值，未校准" if uncalibrated else "已校准",
+            "calibrated": calibrated,
+            "calibration_note": "已校准" if calibrated else "占位阈值，未校准",
             "unavailable_reason": reason,
         })
     return table
