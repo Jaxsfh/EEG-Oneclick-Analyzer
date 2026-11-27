@@ -1,6 +1,6 @@
 # 02 预处理与分析流水线规范
 
-版本 v2.9 ｜ 日期 2026-11-27 ｜ 来源：计划书 v0.2 第 5 节 ｜ 覆盖：FR-01, FR-02, FR-03, FR-04, FR-05, FR-11, NFR-03, NFR-04
+版本 v2.10 ｜ 日期 2026-11-27 ｜ 来源：计划书 v0.2 第 5 节 ｜ 覆盖：FR-01, FR-02, FR-03, FR-04, FR-05, FR-11, NFR-03, NFR-04
 
 **除明确注明已校准者外，数值参数均为占位值，未经测试数据校准。** 机器可读实例见 `config/default.yaml`，两者必须一致；改参数先改本文件再改 YAML 再改代码。逐项校准状态见 03-validation.md 第 3 节登记表。
 
@@ -173,7 +173,7 @@ S01_read → S02_healthcheck → S03_notch → S04_bandpass → S05_bads_detect
 
 ### 3.6 分段（S11）
 
-- 参数：`tmin` -0.2 s、`tmax` 0.8 s、`baseline` [-0.2, 0.0]、`reject_peak_to_peak_uv` **250（已校准：6 被试，依据第 8.2 节）**。tmin/tmax/baseline 仍为占位，须按事件类型校准。
+- 参数：`tmin` -0.2 s、`tmax` 0.8 s、`baseline` [-0.2, 0.0]、`reject_peak_to_peak_uv` **250（已校准：6 被试合并，依据第 8.2 节）**。tmin/tmax/baseline 仍为占位，须按事件类型校准。
 - 无事件 → `status=skipped`，FR-05 置灰。
 - 已分段数据（SET）→ **不做预处理**，见第 3.8 节（OI-24 已裁决）。
 - 指标：`M-EPO-01` epoch 保留率、`M-EPO-02` 拒绝原因分布。
@@ -306,9 +306,11 @@ S01_read → S02_healthcheck → S03_notch → S04_bandpass → S05_bads_detect
 
 | 参数 | 原占位值 | 校准值 | 依据 |
 | --- | --- | --- | --- |
-| `preprocess.epoch.reject_peak_to_peak_uv` | 150 | **250（已校准：6 被试）** | PhysioNet S001R04 实测 per-epoch 最大峰峰值分布：中位数 190.2 µV、第 90 百分位 250.8 µV、最大 276.0 µV。150 µV 只保留 3/29；取第 90 百分位附近的 250 µV 保留 26/29。EEGLAB 在 250 µV 下保留率仍为 100%（154/154），未因放宽而损失质量。证据：`outputs/calibration_stage1.json` 的 `datasets.*.epoch_ptp_uv`（逐分位数与保留计数） |
+| `preprocess.epoch.reject_peak_to_peak_uv` | 150 | **250（已校准：6 被试合并）** | 多被试合并校准：13 个文件（6 被试 × R01/R04 + EEGLAB）；其中 R01 无可用 epoch，有效样本为 6 个 R04 + EEGLAB 共 **328 epochs**；合并 p90 = **194.2 µV**，250 µV 合并保留率 **96.55%**、最差被试 **89.66%**。证据：`outputs/calibration_multisubject.json` |
 
-**校准说明**：阈值依据实测分布的分位数确定，不是为了让保留率达标而反推。样本为 6 个被试的 12 个 PhysioNet 文件 + EEGLAB（328 epochs）；人群与采集条件仍有限，泛化性未验证。
+**阶段 1 单记录历史观察（已由 6 被试合并校准取代，不再作为 250 µV 的依据）**：S001R04 的 per-epoch 最大峰峰值中位数 190.2 µV、p90 250.8 µV，150 µV 保留 3/29、250 µV 保留 26/29；该单记录 p90 偏高。证据：`outputs/calibration_stage1.json` 的 `datasets.physionet_S001R04.epoch_ptp_uv`。
+
+**校准说明**：阈值依据实测分布的分位数确定，不是为了让保留率达标而反推。样本为 6 个被试的 12 个 PhysioNet 文件 + EEGLAB（共 13 文件）；R01 仅有 1 个起点事件、无可用 epoch，峰峰值有效样本为 6 个 R04 + EEGLAB（328 epochs）。人群与采集条件仍有限，泛化性未验证。
 
 ### 8.3 保留为占位的参数（未校准，附实测观察）
 
@@ -346,3 +348,4 @@ S01_read → S02_healthcheck → S03_notch → S04_bandpass → S05_bads_detect
 | 2026-11-27 | v2.7 | 审查 01 M10：§5 写明已分段输入的基线规则——无基线标记按 config 施加并记 `baseline_source=config`；已有标记不重复施加；窗超出范围不施加并降级；Raw 由 S11 施加 | 审查 01 M10 指出已分段输入 ERP `baseline_applied=None` 却列基线窗 | §5；新增 3 项基线测试；S13 记录新增 baseline_source/applied_by_tool |
 | 2026-11-27 | v2.8 | 审查 01 L7：补第 7 节「实现索引（步骤 → 模块）」；§8.1 标题日期更新为 2026-11-27 复跑 | 章节号缺 §7，且 M6 复跑后标题日期未同步 | 第 7 节新增、8.1 标题；内容无实质变更 |
 | 2026-11-27 | v2.9 | 审查 01 L10：§4 写明已分段输入不套用 config 低通结论，`truncated_bands=None`、`truncation_status=unknown` 并注明「输入已分段，未由本工具滤波，截断状态未知」；Raw 分段来的 Epochs 仍按 config 判断 | 审查 01 L10 指出已分段输入实际未滤波却声称受 40 Hz 截断 | §4；新增 `test_fr04_epoched_input_truncation_unknown` |
+| 2026-11-27 | v2.10 | 审查复核遗留 R1：§8.2 的 reject 250 依据改为 6 被试合并校准（13 文件；R01 无可用 epoch，有效样本 6 个 R04 + EEGLAB 共 328 epochs；合并 p90 194.2 µV；250 µV 保留 96.55% / 最差 89.66%；证据 `outputs/calibration_multisubject.json`）；S001R04 数值降级为「阶段 1 单记录历史观察」；§3.6 引用同步为「6 被试合并」；README 首段改「不用于临床判断」 | 原 §8.2 仍以单记录数值支撑已标注 6 被试的阈值，口径混写 | §3.6、§8.2、README；**阈值取值 250 未变，无代码/配置/产物变更** |
