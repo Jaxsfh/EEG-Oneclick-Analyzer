@@ -207,8 +207,9 @@
   - `tests/test_fr08_report.py::test_fr08_report_numbers_match_step_record`
   - `tests/test_fr08_report.py::test_fr08_report_fails_on_mismatch`
   - `tests/test_fr08_report.py::test_fr08_limitations_section_present`
-  - `tests/test_fr08_report.py::test_fr08_pdf_export`（依赖待决，见 OI-11）
-- **状态**：未实现（阶段 3；PDF 依赖待决 OI-11）。
+  - `tests/test_fr08_report.py::test_fr08_pdf_export`
+  - `tests/test_fr08_report.py::test_fr08_report_without_erp_section_noted`
+- **状态**：**已验证**（2026-11-27，6 项通过）。PDF 采用 xhtml2pdf 0.2.17（OI-11 已处置）。
 
 ### FR-09 规则化解读
 

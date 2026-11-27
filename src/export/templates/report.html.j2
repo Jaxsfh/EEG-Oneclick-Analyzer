@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>EEG 一键分析报告</title>
+<style>
+  body { font-family: "Microsoft YaHei", "SimHei", sans-serif; color: #222; margin: 24px; line-height: 1.5; }
+  h1 { font-size: 22px; border-bottom: 2px solid #444; padding-bottom: 6px; }
+  h2 { font-size: 17px; margin-top: 26px; border-left: 4px solid #4a7ebb; padding-left: 8px; }
+  h3 { font-size: 14px; margin-top: 16px; }
+  table { border-collapse: collapse; width: 100%; margin: 8px 0 14px; font-size: 12px; }
+  th, td { border: 1px solid #bbb; padding: 4px 6px; vertical-align: top; }
+  th { background: #eef3f9; text-align: left; }
+  .muted { color: #666; }
+  .refusal { color: #a33; }
+  .badge { display: inline-block; padding: 0 6px; border-radius: 3px; background: #eef3f9; font-size: 11px; }
+  .figure { max-width: 100%; margin: 6px 0; border: 1px solid #ddd; }
+  ul { margin: 6px 0 14px 20px; }
+  .evidence { color: #555; font-size: 11px; }
+</style>
+</head>
+<body>
+<h1>EEG 一键分析报告</h1>
+
+<section>
+  <h2>1. 概览</h2>
+  <table>
+    <tr><th style="width: 160px;">项目</th><th>值</th></tr>
+    {% for row in overview %}
+    <tr><td>{{ row.label }}</td><td>{{ row.value }}</td></tr>
+    {% endfor %}
+  </table>
+  {% if erp.available is sameas false %}
+  <p class="muted">未执行 ERP 分析：{{ erp.note }}</p>
+  {% endif %}
+</section>
+
+<section>
+  <h2>2. 质量评级</h2>
+  <p class="muted">18 项指标逐项展示取值、阈值、评级与校准状态；不输出单一总分。</p>
+  <table>
+    <tr><th>编号</th><th>指标</th><th>取值</th><th>单位</th><th>阈值</th><th>评级</th><th>校准状态</th><th>说明</th></tr>
+    {% for row in metrics %}
+    <tr>
+      <td>{{ row.metric_id }}</td><td>{{ row.name }}</td><td>{{ row.value }}</td><td>{{ row.unit }}</td>
+      <td>{{ row.thresholds }}</td><td>{{ row.rating }}</td><td>{{ row.calibrated }}</td><td>{{ row.note }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+</section>
+
+<section>
+  <h2>3. 预处理摘要</h2>
+  <table>
+    <tr><th>步骤</th><th>状态</th><th>参数</th><th>理由</th><th>前后指标</th></tr>
+    {% for row in preprocess %}
+    <tr>
+      <td>{{ row.step_id }} {{ row.name }}</td><td>{{ row.status }}</td>
+      <td class="muted">{{ row.params }}</td><td>{{ row.reason }}</td><td class="muted">{{ row.metrics }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% for row in preprocess %}
+    {% for image in row.figures %}
+      <div><span class="muted">{{ row.step_id }} 前后对比</span><br><img class="figure" src="data:image/png;base64,{{ image }}"></div>
+    {% endfor %}
+  {% endfor %}
+</section>
+
+<section>
+  <h2>4. 频谱</h2>
+  <h3>频段定义与相对功率</h3>
+  <table>
+    <tr><th>频段</th><th>范围</th><th>平均相对功率</th></tr>
+    {% for row in spectrum.band_rows %}
+    <tr><td>{{ row.band }}</td><td>{{ row.range }}</td><td>{{ row.relative }}</td></tr>
+    {% endfor %}
+  </table>
+  {% if spectrum.truncation_note %}<p class="muted">{{ spectrum.truncation_note }}</p>{% endif %}
+  {% if spectrum.psd_image %}<div><span class="muted">平均 PSD</span><br><img class="figure" src="data:image/png;base64,{{ spectrum.psd_image }}"></div>{% endif %}
+  {% for image in spectrum.topomaps %}
+    <img class="figure" src="data:image/png;base64,{{ image }}">
+  {% endfor %}
+  <h3>1/f 拟合（逐通道）</h3>
+  <table>
+    <tr><th>通道</th><th>r²</th><th>exponent</th><th>峰数</th></tr>
+    {% for row in spectrum.fit_rows %}
+    <tr><td>{{ row.channel }}</td><td>{{ row.r_squared }}</td><td>{{ row.exponent }}</td><td>{{ row.n_peaks }}</td></tr>
+    {% endfor %}
+  </table>
+</section>
+
+<section>
+  <h2>5. ERP</h2>
+  <p class="muted">基线口径：{{ erp.note }}</p>
+  {% if erp.available %}
+    {% if erp.image %}<img class="figure" src="data:image/png;base64,{{ erp.image }}">{% endif %}
+    <table>
+      <tr><th>条件</th><th>trial 数</th><th>分半信度</th><th>SME (µV)</th><th>最强峰（通道 / 幅度 µV / 潜伏期 ms）</th></tr>
+      {% for row in erp.conditions %}
+      <tr>
+        <td>{{ row.condition }}</td><td>{{ row.n_trials }}</td><td>{{ row.reliability }}</td><td>{{ row.sme }}</td>
+        <td>
+          {% for peak in row.peaks %}
+            {{ peak.channel }} / {{ peak.amplitude }} / {{ peak.latency }}{% if not loop.last %}；{% endif %}
+          {% endfor %}
+        </td>
+      </tr>
+      {% endfor %}
+    </table>
+  {% else %}
+    <p class="muted">本章节未执行：{{ erp.note }}</p>
+  {% endif %}
+</section>
+
+<section>
+  <h2>6. 解读</h2>
+  <p class="muted">每句附规则编号与证据；拒绝句以红色标注。</p>
+  <ul>
+    {% for row in interpretation %}
+    <li class="{% if row.is_refusal %}refusal{% endif %}">
+      <span class="badge">{{ row.rule_id }}</span>
+      {{ row.text }}
+      <div class="evidence">证据：{{ row.evidence }}</div>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+
+<section>
+  <h2>7. 方法描述</h2>
+  <table>
+    <tr><th style="width: 160px;">项目</th><th>设置</th></tr>
+    {% for row in methods %}
+    <tr><td>{{ row.label }}</td><td>{{ row.value }}</td></tr>
+    {% endfor %}
+  </table>
+</section>
+
+<section>
+  <h2>8. 局限性</h2>
+  <ul>
+    {% for row in limitations %}
+    <li><span class="badge">{{ row.rule_id }}</span> {{ row.text }}</li>
+    {% endfor %}
+  </ul>
+</section>
+
+</body>
+</html>

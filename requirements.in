@@ -23,6 +23,7 @@ streamlit
 matplotlib
 jinja2
 pyyaml
+xhtml2pdf==0.2.17     # OI-11 已处置：HTML→PDF（纯 Python，reportlab 后端；FR-08）
 
 # --- 测试 ---
 pytest

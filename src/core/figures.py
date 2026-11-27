@@ -14,6 +14,9 @@ import numpy as np  # noqa: E402
 
 from reading.loader import eeg_data, eeg_names  # noqa: E402
 
+plt.rcParams["font.sans-serif"] = ["SimHei", "Microsoft YaHei", "DejaVu Sans"]
+plt.rcParams["axes.unicode_minus"] = False
+
 MAX_POINTS = 2000
 
 

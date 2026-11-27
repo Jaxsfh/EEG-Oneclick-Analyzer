@@ -111,12 +111,12 @@
 - **处置**：03-validation.md 1.4 已按数据集分别定义口径；PhysioNet 用前额代理并**强制在报告注明代理与局限**；两者都不可用时标「不可用」，不填假值。
 - **影响**：M-ICA-03、R-ICA-03、FR-07。
 
-### OI-11 PDF 转换依赖未列入技术栈 ｜待裁决
+### OI-11 PDF 转换依赖未列入技术栈 ｜已处置（用户 2026-11-27 阶段 3 指令）
 
 - **证据**：FR-08「HTML，可转 PDF」；5.1 技术栈无任何 PDF 转换库。
 - **问题**：PDF 路径无法实现；WeasyPrint 需系统级 GTK 库，Playwright 需下载浏览器，都与「最小可行」冲突。
 - **建议**：① **推荐**：HTML 为 P0 必达，PDF 列为可选能力，依赖缺失时明确提示「PDF 不可用 + 原因」，HTML 仍成功；② 引入 WeasyPrint 或 Playwright 并接受新增重依赖。
-- **已写入**：05-ui-report.md 2.3，`test_fr08_pdf_export` 暂标 skip(待决)。
+- **已处置**：采用 xhtml2pdf 0.2.17（纯 Python，reportlab 后端；SimHei 中文字体；支持内嵌 base64 图），见 05-ui-report.md 2.3；`test_fr08_pdf_export` 实际生成并断言 `%PDF`。依赖缺失时降级为「PDF 不可用 + 原因」，HTML 仍成功。
 - **影响**：FR-08、5.1 技术栈。
 
 ### OI-12 「指标一致」没有容差定义 ｜待裁决
