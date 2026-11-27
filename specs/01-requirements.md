@@ -102,6 +102,7 @@
 - **边界情况**：
   - 电极位置缺失 → 拓扑图降级为「不可用」并说明，功率表仍输出。
   - 频段上限超过低通截止 → 该频段标注「受滤波截断」，不报告虚假功率（见 OI-03：gamma 与 40 Hz 低通）。
+  - 已分段输入未由本工具滤波 → 不套用 config 低通结论，标「截断状态未知」（审查 01 L10）。
   - 数据过短导致 Welch 窗不足 → 降级窗长并记录。
   - 1/f 拟合不收敛 → 拟合优度记为不可用，R-PSD-01 拒绝触发。
 - **测试名**：
@@ -113,11 +114,12 @@
   - `tests/test_fr04_spectrum.py::test_fr04_gamma_truncation_flagged`
   - `tests/test_fr04_spectrum.py::test_fr04_supports_epochs_input`
   - `tests/test_fr04_spectrum.py::test_fr04_aperiodic_fit_uses_adapter_backend`
+  - `tests/test_fr04_spectrum.py::test_fr04_epoched_input_truncation_unknown`
   - `tests/test_fr04_spectral_param.py::test_fr04_spectral_param_backend_is_fooof`
   - `tests/test_fr04_spectral_param.py::test_fr04_spectral_param_adapter_fits_real_psd`
   - `tests/test_fr04_spectral_param.py::test_fr04_spectral_param_adapter_reports_unavailable_on_flat_spectrum`
   - `tests/test_fr04_spectral_param.py::test_fr04_spectral_param_adapter_rejects_empty_input`
-- **状态**：**已验证**（2026-11-27，频谱 8 项 + 适配器 4 项通过）。**频段定义已裁决**（OI-03，用户 2026-11-26）：delta 1–4 / theta 4–8 / alpha 8–12 / beta 12–30 / **gamma 30–40**，gamma 受低通截断须注明。谱参数化改用 **fooof 1.1.1 稳定版 + 适配器封装**（OI-08 已裁决）。**支持 Raw 与 Epochs 两种输入**（OI-24）。
+- **状态**：**已验证**（2026-11-27，频谱 9 项 + 适配器 4 项通过）。**频段定义已裁决**（OI-03，用户 2026-11-26）：delta 1–4 / theta 4–8 / alpha 8–12 / beta 12–30 / **gamma 30–40**，gamma 受低通截断须注明。谱参数化改用 **fooof 1.1.1 稳定版 + 适配器封装**（OI-08 已裁决）。**支持 Raw 与 Epochs 两种输入**（OI-24）。
 
 ### FR-05 ERP 分析
 

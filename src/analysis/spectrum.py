@@ -126,7 +126,17 @@ def run(
         powers = _band_powers(freqs, psd_eeg, bands)
 
         h_freq = float(get(config, "preprocess.bandpass.h_freq"))
-        truncated = [name for name in BAND_ORDER if bands[name][1] >= h_freq]
+        input_is_epoched = bool(meta.get("is_epoched", isinstance(data, mne.BaseEpochs)))
+        if input_is_epoched:
+            truncated: list[str] | None = None
+            truncation_status = "unknown"
+            truncation_note = "输入已分段，未由本工具滤波，截断状态未知。"
+        else:
+            truncated = [name for name in BAND_ORDER if bands[name][1] >= h_freq]
+            truncation_status = "flagged" if truncated else "none"
+            truncation_note = (
+                f"gamma 等频段受 {h_freq} Hz 低通截断：{truncated}。" if truncated else ""
+            )
 
         fits = []
         for index in range(psd_eeg.shape[0]):
@@ -173,6 +183,8 @@ def run(
                 name: powers["relative"][name].tolist() for name in BAND_ORDER
             },
             "truncated_bands": truncated,
+            "truncation_status": truncation_status,
+            "truncation_note": truncation_note,
             "aperiodic_fit": fits,
             "backend": fits[0]["backend"] if fits else None,
             "backend_version": fits[0]["backend_version"] if fits else None,
@@ -183,7 +195,7 @@ def run(
         reason = (
             f"PSD 与五频段功率已输出；1/f 拟合后端 {result['backend']} {result['backend_version']}，"
             f"{len(available)}/{len(fits)} 通道拟合可用。"
-            + (f" gamma 等频段受 {h_freq} Hz 低通截断：{truncated}。" if truncated else "")
+            + (f" {truncation_note}" if truncation_note else "")
         )
         if median_r2 is None:
             reason = "全部通道 1/f 拟合不可用，M-PSD-01/02 标为不可用。"
@@ -203,6 +215,7 @@ def run(
                 "M-PSD-02": max_alpha_height,
                 "n_fit_available": len(available),
                 "truncated_bands": truncated,
+                "truncation_status": truncation_status,
                 "topomap_available": bool(figures),
             },
             figures=figures,

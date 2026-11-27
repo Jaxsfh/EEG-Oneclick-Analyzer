@@ -38,7 +38,19 @@ def test_fr04_band_definitions_in_report(eeglab_pipeline):
 def test_fr04_gamma_truncation_flagged(eeglab_pipeline):
     spectrum = eeglab_pipeline.analysis["spectrum"]
     assert "gamma" in spectrum["truncated_bands"]
+    assert spectrum["truncation_status"] == "flagged"
     assert "截断" in eeglab_pipeline.record("S12_spectrum").reason
+
+
+def test_fr04_epoched_input_truncation_unknown(epoched_set, default_config):
+    """审查 01 L10：已分段输入未由本工具滤波，不得套用 config 低通截断结论。"""
+    from core.pipeline import run_pipeline
+
+    result = run_pipeline(epoched_set, default_config)
+    spectrum = result.analysis["spectrum"]
+    assert spectrum["truncation_status"] == "unknown"
+    assert spectrum["truncated_bands"] is None
+    assert "输入已分段，未由本工具滤波，截断状态未知" in result.record("S12_spectrum").reason
 
 
 def test_fr04_band_topomap(eeglab_pipeline, tmp_path):

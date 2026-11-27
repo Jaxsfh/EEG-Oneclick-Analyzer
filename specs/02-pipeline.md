@@ -1,6 +1,6 @@
 # 02 预处理与分析流水线规范
 
-版本 v2.8 ｜ 日期 2026-11-27 ｜ 来源：计划书 v0.2 第 5 节 ｜ 覆盖：FR-01, FR-02, FR-03, FR-04, FR-05, FR-11, NFR-03, NFR-04
+版本 v2.9 ｜ 日期 2026-11-27 ｜ 来源：计划书 v0.2 第 5 节 ｜ 覆盖：FR-01, FR-02, FR-03, FR-04, FR-05, FR-11, NFR-03, NFR-04
 
 **除明确注明已校准者外，数值参数均为占位值，未经测试数据校准。** 机器可读实例见 `config/default.yaml`，两者必须一致；改参数先改本文件再改 YAML 再改代码。逐项校准状态见 03-validation.md 第 3 节登记表。
 
@@ -225,6 +225,7 @@ S01_read → S02_healthcheck → S03_notch → S04_bandpass → S05_bads_detect
   - **必须用适配器封装**：`src/analysis/spectral_param.py` 对外暴露与后端无关的接口，内部调用 fooof。更换后端只改适配器，不影响 FR-04 与指标计算。
   - 实现前必须在已安装版本上跑通小例子确认 API，不凭记忆写。
 - 拓扑图需电极位置；缺失 → 降级为不可用并说明，功率表仍输出。
+- **已分段输入的截断状态（审查 01 L10）**：`meta.is_epoched=true` 的输入未由本工具滤波，**不得用 config 的 h_freq 推断截断**；`truncated_bands=None`、`truncation_status="unknown"`，reason 与报告注明「输入已分段，未由本工具滤波，截断状态未知」。由本工具从 Raw 分段得到的 Epochs（`meta.is_epoched=false`）仍按 config 低通判断截断。
 - 指标：`M-PSD-01` 1/f 拟合优度、`M-PSD-02` 谱峰是否清晰。
 - 频段定义必须写入报告（FR-04 验收硬要求）。
 
@@ -344,3 +345,4 @@ S01_read → S02_healthcheck → S03_notch → S04_bandpass → S05_bads_detect
 | 2026-11-27 | v2.6 | 审查 01 M9：§3.3 明确 z 阈值统一来自 `healthcheck.noisy_z_threshold`，删除冗余 `preprocess.bads.z_threshold`；S05 参数记录 `z_threshold_source` | 审查 01 M9 指出该键是死参数，专家模式改它不生效且步骤记录与实际不符 | §3.3、config；新增专家模式阈值生效测试 |
 | 2026-11-27 | v2.7 | 审查 01 M10：§5 写明已分段输入的基线规则——无基线标记按 config 施加并记 `baseline_source=config`；已有标记不重复施加；窗超出范围不施加并降级；Raw 由 S11 施加 | 审查 01 M10 指出已分段输入 ERP `baseline_applied=None` 却列基线窗 | §5；新增 3 项基线测试；S13 记录新增 baseline_source/applied_by_tool |
 | 2026-11-27 | v2.8 | 审查 01 L7：补第 7 节「实现索引（步骤 → 模块）」；§8.1 标题日期更新为 2026-11-27 复跑 | 章节号缺 §7，且 M6 复跑后标题日期未同步 | 第 7 节新增、8.1 标题；内容无实质变更 |
+| 2026-11-27 | v2.9 | 审查 01 L10：§4 写明已分段输入不套用 config 低通结论，`truncated_bands=None`、`truncation_status=unknown` 并注明「输入已分段，未由本工具滤波，截断状态未知」；Raw 分段来的 Epochs 仍按 config 判断 | 审查 01 L10 指出已分段输入实际未滤波却声称受 40 Hz 截断 | §4；新增 `test_fr04_epoched_input_truncation_unknown` |
