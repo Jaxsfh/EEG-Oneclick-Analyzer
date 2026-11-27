@@ -1,7 +1,13 @@
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
+
+# 审查 01 M1：OpenBLAS 默认按 CPU 核数预留缓冲，验证类子进程在父进程占用大量内存后
+# 会报 "Memory allocation still failed after 10 retries"。统一限制为单线程，
+# 保证默认 `pytest -q` 无需额外环境变量即可跑完。
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 
 import pytest
 
@@ -22,6 +28,12 @@ EEGLAB_EPOCHS = DATA_ROOT / "eeglab_sample" / "eeglab_data_epochs_ica.set"
 @pytest.fixture(scope="session")
 def default_config() -> dict:
     return load_config()
+
+
+@pytest.fixture(scope="session")
+def subprocess_env() -> dict:
+    """验证类测试子进程的环境：强制 OpenBLAS 单线程（审查 01 M1）。"""
+    return {**os.environ, "OPENBLAS_NUM_THREADS": "1"}
 
 
 @pytest.fixture

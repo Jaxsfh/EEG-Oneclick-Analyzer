@@ -21,14 +21,14 @@ REFERENCE = PROJECT_ROOT / "outputs" / "eeglab_reference.json"
 
 
 @pytest.fixture(scope="module")
-def comparison() -> dict:
+def comparison(subprocess_env) -> dict:
     if not REFERENCE.exists():
         pytest.skip("EEGLAB 参考结果缺失，先运行 scripts/eeglab_reference.m")
     if not (PROJECT_ROOT / "data/raw/eeglab_sample/eeglab_data.set").exists():
         pytest.skip("测试数据缺失，先运行 scripts/fetch_test_data.py")
     completed = subprocess.run(
         [sys.executable, str(SCRIPT)], capture_output=True, text=True,
-        cwd=str(PROJECT_ROOT), timeout=900,
+        cwd=str(PROJECT_ROOT), timeout=900, env=subprocess_env,
     )
     if completed.returncode != 0:
         pytest.fail(f"对照脚本失败：{completed.stderr[-800:]}")

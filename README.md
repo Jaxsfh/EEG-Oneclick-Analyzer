@@ -66,6 +66,11 @@ Linux / macOS 把 `.venv/Scripts/python.exe` 换成 `.venv/bin/python`。
 
 marker：`slow`（耗时）、`requires_data`（需已下载数据，缺失时 skip）、`unverified`（验收目标或依赖待决，当前 skip）。
 
+**OpenBLAS 线程数**：`tests/conftest.py` 在导入时设置 `OPENBLAS_NUM_THREADS=1`，验证类测试的子进程也显式使用该值。
+原因：OpenBLAS 默认按 CPU 核数预留缓冲，验证脚本子进程在父进程已占用大量内存时会报
+`Memory allocation still failed after 10 retries`（审查 01 M1）。因此默认 `pytest -q` 不需要额外环境变量；
+若手动设置了更大的值，请改为 1 后再跑全量测试。
+
 ### 3.3 不用 uv 的路径
 
 ```bash

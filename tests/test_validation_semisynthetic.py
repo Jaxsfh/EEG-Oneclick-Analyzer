@@ -20,16 +20,21 @@ REPORT = PROJECT_ROOT / "outputs" / "semisynthetic_validation.json"
 
 
 @pytest.fixture(scope="module")
-def validation_report() -> dict:
+def validation_report(subprocess_env) -> dict:
     if not (PROJECT_ROOT / "data/raw/eeglab_sample/eeglab_data.set").exists():
         pytest.skip("测试数据缺失，先运行 scripts/fetch_test_data.py")
     completed = subprocess.run(
         [sys.executable, str(SCRIPT)], capture_output=True, text=True,
-        cwd=str(PROJECT_ROOT), timeout=900,
+        cwd=str(PROJECT_ROOT), timeout=900, env=subprocess_env,
     )
     if completed.returncode != 0:
         pytest.fail(f"半合成验证脚本失败：{completed.stderr[-800:]}")
     return json.loads(REPORT.read_text(encoding="utf-8"))
+
+
+def test_validation_subprocess_limits_openblas_threads(subprocess_env):
+    """审查 01 M1：子进程必须限制 OpenBLAS 线程，默认环境才能复现全部测试。"""
+    assert subprocess_env["OPENBLAS_NUM_THREADS"] == "1"
 
 
 def test_v01_bad_channel_precision(validation_report):
