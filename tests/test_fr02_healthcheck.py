@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 
 from healthcheck.checks import detect_bad_channels, run
+from metrics.rating import build_table
 from reading.loader import eeg_names, load
 
 REQUIRED_FIELDS = [
@@ -94,3 +95,49 @@ def test_fr02_few_channels_degraded(eeglab_raw, default_config):
     summary, record = run(few, few_meta, default_config, order=2)
     assert record.status == "degraded"
     assert "通道数" in record.reason
+
+
+def _minimal_meta(n_channels: int) -> dict:
+    return {
+        "n_events": 0, "event_types": {}, "montage_available": True,
+        "is_epoched": False, "eog_channels": [], "n_channels": n_channels,
+    }
+
+
+@pytest.mark.parametrize("n_channels", [1, 2])
+def test_fr02_mhc03_unavailable_when_fewer_than_three_channels(
+    eeglab_raw, default_config, n_channels
+):
+    """审查 01 S3：通道数 < 3 时 M-HC-03 必须为 None 且评级不可用，不得填 0.0。"""
+    raw, meta = eeglab_raw
+    few = raw.copy().pick(eeg_names(raw)[:n_channels])
+    detection = detect_bad_channels(few, default_config)
+    assert detection["max_variance_z"] is None
+    assert "通道数 < 3" in detection["max_variance_z_reason"]
+    assert detection["variance_z"] == {}
+
+    _, record = run(few, _minimal_meta(n_channels), default_config, order=2)
+    assert record.metrics_after["M-HC-03"] is None
+    row = next(
+        item for item in build_table([record], default_config)
+        if item["metric_id"] == "M-HC-03"
+    )
+    assert row["rating"] == "unavailable"
+    assert "通道数 < 3" in row["unavailable_reason"]
+
+
+def test_fr02_mhc03_unavailable_when_variances_equal(make_synthetic_raw, default_config):
+    """审查 01 S3：方差全相等时 z 分数无意义，M-HC-03 为 None 且评级不可用。"""
+    raw = make_synthetic_raw(n_channels=4, kind="flat")
+    detection = detect_bad_channels(raw, default_config)
+    assert detection["max_variance_z"] is None
+    assert "方差" in detection["max_variance_z_reason"]
+
+    _, record = run(raw, _minimal_meta(4), default_config, order=2)
+    assert record.metrics_after["M-HC-03"] is None
+    row = next(
+        item for item in build_table([record], default_config)
+        if item["metric_id"] == "M-HC-03"
+    )
+    assert row["rating"] == "unavailable"
+    assert "方差" in row["unavailable_reason"]

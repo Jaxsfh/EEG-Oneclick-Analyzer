@@ -40,22 +40,28 @@ def detect_flat_channels(
 
 def detect_noisy_channels(
     raw: mne.io.BaseRaw, config: dict[str, Any]
-) -> tuple[list[str], float, np.ndarray]:
-    """返回 (高噪声通道名, 最大 z 分数, 每通道方差 z 分数)。通道数 < 3 时 z 无意义。"""
+) -> tuple[list[str], float | None, np.ndarray | None, str | None]:
+    """返回 (高噪声通道名, 最大 z 分数, 每通道方差 z 分数, 不可用原因)。
+
+    通道数 < 3 或方差全相等时 z 分数无意义，返回 None，不填假值（FR-07）。
+    """
     data = eeg_data(raw)
     names = eeg_names(raw)
     variances = data.var(axis=1)
-    if len(variances) < 3 or float(variances.std()) == 0.0:
-        return [], 0.0, np.zeros(len(variances))
-    z = (variances - variances.mean()) / variances.std()
+    if len(variances) < 3:
+        return [], None, None, "通道数 < 3，方差 z 分数无意义"
+    spread = float(variances.std())
+    if spread == 0.0:
+        return [], None, None, "全部通道方差相等，方差 z 分数无意义"
+    z = (variances - variances.mean()) / spread
     threshold = float(get(config, "healthcheck.noisy_z_threshold"))
-    return [names[i] for i in np.flatnonzero(z > threshold)], float(z.max()), z
+    return [names[i] for i in np.flatnonzero(z > threshold)], float(z.max()), z, None
 
 
 def detect_bad_channels(raw: mne.io.BaseRaw, config: dict[str, Any]) -> dict[str, Any]:
     """体检与预处理共用的坏道判定（OI-05）。"""
     flat_names, flat_mask = detect_flat_channels(raw, config)
-    noisy_names, max_z, z = detect_noisy_channels(raw, config)
+    noisy_names, max_z, z, z_reason = detect_noisy_channels(raw, config)
     bad = sorted(set(flat_names) | set(noisy_names))
     names = eeg_names(raw)
     n_total = len(names)
@@ -64,7 +70,8 @@ def detect_bad_channels(raw: mne.io.BaseRaw, config: dict[str, Any]) -> dict[str
         "flat_channels": flat_names,
         "noisy_channels": noisy_names,
         "max_variance_z": max_z,
-        "variance_z": dict(zip(names, np.round(z, 6).tolist())),
+        "max_variance_z_reason": z_reason,
+        "variance_z": {} if z is None else dict(zip(names, np.round(z, 6).tolist())),
         "n_total": n_total,
         "bad_ratio": (len(bad) / n_total) if n_total else 0.0,
         "flat_mask": flat_mask,
@@ -108,6 +115,7 @@ def run(raw: mne.io.BaseRaw, meta: dict[str, Any], config: dict[str, Any], order
             "raw_screen_channels": detection["bad_channels"],
             "raw_screen_ratio": detection["bad_ratio"],
             "max_variance_z": detection["max_variance_z"],
+            "max_variance_z_reason": detection["max_variance_z_reason"],
             "effective_duration_s": duration,
             "montage_available": bool(meta["montage_available"]),
             "is_epoched": bool(meta["is_epoched"]),
@@ -135,6 +143,7 @@ def run(raw: mne.io.BaseRaw, meta: dict[str, Any], config: dict[str, Any], order
             metrics_after={
                 "M-HC-02": len(summary["raw_screen_flat_channels"]),
                 "M-HC-03": summary["max_variance_z"],
+                "M-HC-03_unavailable_reason": detection["max_variance_z_reason"],
                 "M-HC-04": summary["effective_duration_s"],
                 "raw_screen_ratio": summary["raw_screen_ratio"],
             },
