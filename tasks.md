@@ -87,7 +87,7 @@
 - [x] **OI-24 已裁决落地**：已分段输入只读取+体检+分析，S03~S11 整链不预处理；meta 带 `preprocess_quality_assessable=False` 与强制局限注明；阶段 2 频谱/ERP 须支持 Epochs
 - [x] **OI-23 已裁决落地**：M-ICA-03 改前额方差下降比、新增 M-ICA-04 被剔除的 EOG 相关方差、M-ICA-05 剩余方差保留率；无 EOG 时强制注明「前额方差下降不能区分眼电与脑活动」
 - [x] **OI-25 已裁决落地**：坏道两口径改名「原始数据初筛」（S02，不评级）/「用于插值的坏道」（S05，评级），M-HC-01 移到 S05
-- [x] **OI-08 已裁决落地**：fooof 1.1.1 实测可用（r²=0.9842），适配器 `src/analysis/spectral_param.py` + 4 项测试
+- [x] **OI-08 已裁决落地**：fooof 1.1.1 实测可用（复算持久化 r²=0.9850，证据 `outputs/calibration_stage1.json#fooof_example`），适配器 `src/analysis/spectral_param.py` + 4 项测试
 - [x] **OI-26 已裁决落地**：`requirements.in` 钉住 `mne==1.13.2`
 - [x] **OI-03 / OI-04 已裁决写入规范**：gamma 30–40 Hz；报告支持没有 ERP 部分（阶段 3 实现）
 - [x] reject 250 标注「临时值：单记录校准，待扩样」
@@ -101,7 +101,7 @@
 完成标准：指标齐全；验证脚本输出结果；阈值与目标值写回规范。
 
 - [x] FR-04 `src/analysis/spectrum.py`：Welch PSD、五频段绝对/相对功率、5 张频段拓扑图、频段定义写入步骤记录
-- [x] FR-04 谱参数化改用 **fooof 1.1.1 + 适配器**（OI-08 裁决），实测 r²=0.9842；支持 Raw 与 Epochs
+- [x] FR-04 谱参数化改用 **fooof 1.1.1 + 适配器**（OI-08 裁决），复算持久化 r²=0.9850（`outputs/calibration_stage1.json#fooof_example`）；支持 Raw 与 Epochs
 - [x] FR-04 相对功率分母改为五频段之和（实测栅格缝隙导致原口径和为 0.81）
 - [x] FR-05 `src/analysis/erp.py`：条件平均、基线校正、峰值与潜伏期、无事件/非分段跳过并说明
 - [x] FR-05 trial 数不足拒绝解读；M-ERP-01 分半信度、M-ERP-02 SME 口径均有独立 numpy 复算比对测试

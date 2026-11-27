@@ -83,6 +83,174 @@
   "V-03_recovery_correlation": 0.5018903959421961,
   "V-04_recovery_rmse": 7.752895844114383e-05,
   "V-04_rmse_over_clean_std": 3.211294159980023,
+  "per_channel_rmse": {
+    "Fpz": {
+      "rmse_v": 2.2137160506776745e-05,
+      "clean_processed_std_v": 1.7161896164553648e-05,
+      "rmse_over_clean_processed_std": 1.2899017855905142
+    },
+    "F3": {
+      "rmse_v": 1.4846236974811812e-05,
+      "clean_processed_std_v": 1.3349155134281359e-05,
+      "rmse_over_clean_processed_std": 1.112148059219558
+    },
+    "Fz": {
+      "rmse_v": 1.757161667449866e-05,
+      "clean_processed_std_v": 1.307531027464673e-05,
+      "rmse_over_clean_processed_std": 1.3438776063746918
+    },
+    "F4": {
+      "rmse_v": 1.4846236977270137e-05,
+      "clean_processed_std_v": 1.292358474620485e-05,
+      "rmse_over_clean_processed_std": 1.1487708146634699
+    },
+    "FC5": {
+      "rmse_v": 1.4846236977270137e-05,
+      "clean_processed_std_v": 1.0798482012421077e-05,
+      "rmse_over_clean_processed_std": 1.374844812464667
+    },
+    "FC1": {
+      "rmse_v": 2.2685882852769986e-05,
+      "clean_processed_std_v": 1.0901282035211078e-05,
+      "rmse_over_clean_processed_std": 2.081028889950257
+    },
+    "FC2": {
+      "rmse_v": 1.4846236977270137e-05,
+      "clean_processed_std_v": 1.1233424160078917e-05,
+      "rmse_over_clean_processed_std": 1.3216127839301528
+    },
+    "FC6": {
+      "rmse_v": 1.4846236977270137e-05,
+      "clean_processed_std_v": 9.518902776595985e-06,
+      "rmse_over_clean_processed_std": 1.5596584318281312
+    },
+    "T7": {
+      "rmse_v": 1.4846236977270137e-05,
+      "clean_processed_std_v": 1.0811394347040235e-05,
+      "rmse_over_clean_processed_std": 1.3732027988910138
+    },
+    "C3": {
+      "rmse_v": 9.087048793639139e-06,
+      "clean_processed_std_v": 8.337092292978125e-06,
+      "rmse_over_clean_processed_std": 1.089954203972608
+    },
+    "C4": {
+      "rmse_v": 1.4846236977270137e-05,
+      "clean_processed_std_v": 8.784371713983596e-06,
+      "rmse_over_clean_processed_std": 1.690073856236847
+    },
+    "Cz": {
+      "rmse_v": 1.4846236977270137e-05,
+      "clean_processed_std_v": 8.538613450013425e-06,
+      "rmse_over_clean_processed_std": 1.7387175405213822
+    },
+    "T8": {
+      "rmse_v": 1.4846236977270137e-05,
+      "clean_processed_std_v": 1.0662658648459345e-05,
+      "rmse_over_clean_processed_std": 1.3923578974757183
+    },
+    "CP5": {
+      "rmse_v": 1.4846236921445702e-05,
+      "clean_processed_std_v": 7.936841845905637e-06,
+      "rmse_over_clean_processed_std": 1.8705471533497169
+    },
+    "CP1": {
+      "rmse_v": 1.4846236977270137e-05,
+      "clean_processed_std_v": 7.764392116380576e-06,
+      "rmse_over_clean_processed_std": 1.9120926345217621
+    },
+    "CP2": {
+      "rmse_v": 2.1341474404757355e-05,
+      "clean_processed_std_v": 8.804998117543317e-06,
+      "rmse_over_clean_processed_std": 2.4237909105552244
+    },
+    "CP6": {
+      "rmse_v": 1.4846236977270137e-05,
+      "clean_processed_std_v": 7.959883859729427e-06,
+      "rmse_over_clean_processed_std": 1.8651323610863326
+    },
+    "P7": {
+      "rmse_v": 1.4846236977270137e-05,
+      "clean_processed_std_v": 1.0148653130939149e-05,
+      "rmse_over_clean_processed_std": 1.4628775647095427
+    },
+    "P3": {
+      "rmse_v": 1.4936079197132414e-05,
+      "clean_processed_std_v": 8.697682398155794e-06,
+      "rmse_over_clean_processed_std": 1.7172481718002686
+    },
+    "Pz": {
+      "rmse_v": 1.4846236977270137e-05,
+      "clean_processed_std_v": 1.0748698149964312e-05,
+      "rmse_over_clean_processed_std": 1.3812125682699006
+    },
+    "P4": {
+      "rmse_v": 1.4846236908046674e-05,
+      "clean_processed_std_v": 8.78691929783435e-06,
+      "rmse_over_clean_processed_std": 1.6895838467192617
+    },
+    "P8": {
+      "rmse_v": 1.4846236977270137e-05,
+      "clean_processed_std_v": 9.502437966425365e-06,
+      "rmse_over_clean_processed_std": 1.5623608414730863
+    },
+    "PO7": {
+      "rmse_v": 1.4936079221292933e-05,
+      "clean_processed_std_v": 1.0617509841229639e-05,
+      "rmse_over_clean_processed_std": 1.4067403227914643
+    },
+    "PO3": {
+      "rmse_v": 1.4846236977270137e-05,
+      "clean_processed_std_v": 1.1996356695458238e-05,
+      "rmse_over_clean_processed_std": 1.2375621494224867
+    },
+    "POz": {
+      "rmse_v": 1.4846236977270137e-05,
+      "clean_processed_std_v": 1.1956951539258781e-05,
+      "rmse_over_clean_processed_std": 1.2416406413060084
+    },
+    "PO4": {
+      "rmse_v": 1.4846236977270137e-05,
+      "clean_processed_std_v": 1.0827850677893163e-05,
+      "rmse_over_clean_processed_std": 1.3711157845555786
+    },
+    "PO8": {
+      "rmse_v": 1.4846236977270137e-05,
+      "clean_processed_std_v": 1.0541210696527233e-05,
+      "rmse_over_clean_processed_std": 1.4083996046261726
+    },
+    "O1": {
+      "rmse_v": 1.4936079184580665e-05,
+      "clean_processed_std_v": 9.863071828387427e-06,
+      "rmse_over_clean_processed_std": 1.5143435477771081
+    },
+    "Oz": {
+      "rmse_v": 0.00041578667648894317,
+      "clean_processed_std_v": 9.709342717846796e-06,
+      "rmse_over_clean_processed_std": 42.823359785692126
+    },
+    "O2": {
+      "rmse_v": 2.268588282406444e-05,
+      "clean_processed_std_v": 1.0026495500255047e-05,
+      "rmse_over_clean_processed_std": 2.2625934279317605
+    }
+  },
+  "rmse_attribution": {
+    "top_channel": "Oz",
+    "top_rmse_v": 0.00041578667648894317,
+    "second_channel": "FC1",
+    "second_rmse_v": 2.2685882852769986e-05,
+    "top_over_second": 18.327991869982476,
+    "excluded_channels": [
+      "C3",
+      "CP2",
+      "Fz",
+      "Oz"
+    ],
+    "rmse_excluding_injected_bads_v": 1.5928719666104176e-05,
+    "rmse_excluding_injected_bads_over_clean_std": 0.6597767526897864,
+    "note": "排除注入坏道真值后的全局 RMSE 仅用于归因，不替代 V-04 主指标。"
+  },
   "secondary_vs_unprocessed_clean": {
     "correlation": -0.042478764242128694,
     "rmse": 8.075099267309562e-05,

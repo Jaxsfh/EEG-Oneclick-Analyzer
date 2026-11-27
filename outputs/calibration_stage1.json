@@ -2,19 +2,22 @@
   "config_seed": 42,
   "datasets": {
     "physionet_S001R01": {
-      "total_duration_s": 8.322,
+      "total_duration_s": 7.137,
       "step_durations_s": {
-        "S01_read": 0.216,
-        "S02_healthcheck": 0.029,
-        "S03_notch": 0.263,
-        "S04_bandpass": 0.109,
-        "S05_bads_detect": 0.18,
-        "S06_bads_interpolate": 0.037,
-        "S07_rereference": 0.042,
-        "S08_ica_fit": 6.611,
-        "S09_ica_classify": 0.783,
+        "S01_read": 0.173,
+        "S02_healthcheck": 0.025,
+        "S03_notch": 0.234,
+        "S04_bandpass": 0.089,
+        "S05_bads_detect": 0.157,
+        "S06_bads_interpolate": 0.03,
+        "S07_rereference": 0.029,
+        "S08_ica_fit": 5.577,
+        "S09_ica_classify": 0.774,
         "S10_ica_apply": 0.027,
-        "S11_epoch": 0.018
+        "S11_epoch": 0.016,
+        "S12_spectrum": 0.0,
+        "S13_erp": 0.0,
+        "S14_metrics": 0.0
       },
       "step_status": {
         "S01_read": "ok",
@@ -27,7 +30,10 @@
         "S08_ica_fit": "ok",
         "S09_ica_classify": "ok",
         "S10_ica_apply": "ok",
-        "S11_epoch": "ok"
+        "S11_epoch": "ok",
+        "S12_spectrum": "degraded",
+        "S13_erp": "skipped",
+        "S14_metrics": "ok"
       },
       "metrics": {
         "M-HC-02": 0,
@@ -41,7 +47,9 @@
         "M-ICA-03": 0.8564474534950384,
         "M-ICA-04": null,
         "M-ICA-05": 0.5700039033782633,
-        "M-EPO-01": 0.0
+        "M-EPO-01": 0.0,
+        "M-PSD-01": null,
+        "M-PSD-02": null
       },
       "summary": {
         "n_channels": 64,
@@ -87,22 +95,26 @@
         2.5835265844487735e-09,
         3.7087182016088707e-10
       ],
-      "no_eog_limitation_note": "前额方差下降不能区分眼电与脑活动"
+      "no_eog_limitation_note": "前额方差下降不能区分眼电与脑活动",
+      "epoch_ptp_uv": {}
     },
     "physionet_S001R04": {
-      "total_duration_s": 13.655,
+      "total_duration_s": 16.833,
       "step_durations_s": {
         "S01_read": 0.027,
-        "S02_healthcheck": 0.045,
-        "S03_notch": 0.059,
-        "S04_bandpass": 0.135,
-        "S05_bads_detect": 0.281,
+        "S02_healthcheck": 0.05,
+        "S03_notch": 0.063,
+        "S04_bandpass": 0.145,
+        "S05_bads_detect": 0.298,
         "S06_bads_interpolate": 0.039,
         "S07_rereference": 0.033,
-        "S08_ica_fit": 12.247,
-        "S09_ica_classify": 0.706,
-        "S10_ica_apply": 0.049,
-        "S11_epoch": 0.023
+        "S08_ica_fit": 14.186,
+        "S09_ica_classify": 0.796,
+        "S10_ica_apply": 0.05,
+        "S11_epoch": 0.028,
+        "S12_spectrum": 1.083,
+        "S13_erp": 0.022,
+        "S14_metrics": 0.0
       },
       "step_status": {
         "S01_read": "ok",
@@ -115,7 +127,10 @@
         "S08_ica_fit": "ok",
         "S09_ica_classify": "ok",
         "S10_ica_apply": "ok",
-        "S11_epoch": "ok"
+        "S11_epoch": "ok",
+        "S12_spectrum": "ok",
+        "S13_erp": "degraded",
+        "S14_metrics": "ok"
       },
       "metrics": {
         "M-HC-02": 0,
@@ -129,7 +144,9 @@
         "M-ICA-03": 0.7705322695535778,
         "M-ICA-04": null,
         "M-ICA-05": 0.7412888257931718,
-        "M-EPO-01": 0.8666666666666667
+        "M-EPO-01": 0.8666666666666667,
+        "M-PSD-01": 0.9749878577687067,
+        "M-PSD-02": 0.5183514690081861
       },
       "summary": {
         "n_channels": 64,
@@ -176,22 +193,45 @@
         1.6646513841707962e-09,
         3.81983775110168e-10
       ],
-      "no_eog_limitation_note": "前额方差下降不能区分眼电与脑活动"
+      "no_eog_limitation_note": "前额方差下降不能区分眼电与脑活动",
+      "epoch_ptp_uv": {
+        "percentiles_uv": {
+          "p5": 147.275715,
+          "p25": 163.694921,
+          "p50": 190.235905,
+          "p75": 207.170409,
+          "p90": 250.798593,
+          "p95": 266.492557,
+          "n": 29,
+          "min": 144.354128,
+          "max": 275.977497
+        },
+        "keep_counts": {
+          "150": 3,
+          "200": 19,
+          "250": 26,
+          "300": 29
+        },
+        "note": "reject 设为 1e9 得到的未拒绝 epoch；keep_counts 为 ≤阈值 的 epoch 数。"
+      }
     },
     "eeglab_sample": {
-      "total_duration_s": 3.972,
+      "total_duration_s": 4.593,
       "step_durations_s": {
-        "S01_read": 0.058,
-        "S02_healthcheck": 0.036,
-        "S03_notch": 0.037,
-        "S04_bandpass": 0.103,
-        "S05_bads_detect": 0.117,
+        "S01_read": 0.059,
+        "S02_healthcheck": 0.039,
+        "S03_notch": 0.041,
+        "S04_bandpass": 0.111,
+        "S05_bads_detect": 0.131,
         "S06_bads_interpolate": 0.018,
-        "S07_rereference": 0.022,
-        "S08_ica_fit": 2.81,
-        "S09_ica_classify": 0.689,
-        "S10_ica_apply": 0.036,
-        "S11_epoch": 0.037
+        "S07_rereference": 0.024,
+        "S08_ica_fit": 3.025,
+        "S09_ica_classify": 0.774,
+        "S10_ica_apply": 0.039,
+        "S11_epoch": 0.04,
+        "S12_spectrum": 0.263,
+        "S13_erp": 0.02,
+        "S14_metrics": 0.0
       },
       "step_status": {
         "S01_read": "ok",
@@ -204,7 +244,10 @@
         "S08_ica_fit": "ok",
         "S09_ica_classify": "ok",
         "S10_ica_apply": "ok",
-        "S11_epoch": "ok"
+        "S11_epoch": "ok",
+        "S12_spectrum": "ok",
+        "S13_erp": "ok",
+        "S14_metrics": "ok"
       },
       "metrics": {
         "M-HC-02": 0,
@@ -218,7 +261,9 @@
         "M-ICA-03": 0.6665359491803339,
         "M-ICA-04": 4.913185826264218e-13,
         "M-ICA-05": 0.8863938061400595,
-        "M-EPO-01": 1.0
+        "M-EPO-01": 1.0,
+        "M-PSD-01": 0.9928097673650107,
+        "M-PSD-02": 1.7701650745078883
       },
       "summary": {
         "n_channels": 30,
@@ -253,7 +298,72 @@
         5.096594182192767e-10,
         1.6995309413779434e-10
       ],
-      "no_eog_limitation_note": null
+      "no_eog_limitation_note": null,
+      "epoch_ptp_uv": {
+        "percentiles_uv": {
+          "p5": 56.959174,
+          "p25": 70.280717,
+          "p50": 78.637473,
+          "p75": 89.127361,
+          "p90": 98.807394,
+          "p95": 105.620816,
+          "n": 154,
+          "min": 51.531079,
+          "max": 143.713698
+        },
+        "keep_counts": {
+          "150": 154,
+          "200": 154,
+          "250": 154,
+          "300": 154
+        },
+        "note": "reject 设为 1e9 得到的未拒绝 epoch；keep_counts 为 ≤阈值 的 epoch 数。"
+      }
     }
+  },
+  "fooof_example": {
+    "source": "data\\raw\\eeglab_sample\\eeglab_data.set",
+    "crop_seconds": 30.0,
+    "caliber": "Welch PSD（1–40 Hz，4 s 窗）跨 EEG 通道平均后做 FOOOF.fit",
+    "backend": "fooof",
+    "backend_version": "1.1.1",
+    "available": true,
+    "r_squared": 0.9850065318843029,
+    "error": 0.06684763482785469,
+    "exponent": 1.6505078070355255,
+    "offset": -10.012716197811125,
+    "n_peaks": 6,
+    "peaks": [
+      {
+        "center_freq": 6.985946846077099,
+        "height": 0.5058311242299318,
+        "width": 1.0000000000000173
+      },
+      {
+        "center_freq": 10.161602169093713,
+        "height": 1.1938160651081233,
+        "width": 2.537729285156253
+      },
+      {
+        "center_freq": 11.000000000020826,
+        "height": 1.030422578436939,
+        "width": 6.31493740518353
+      },
+      {
+        "center_freq": 19.224888438958637,
+        "height": 0.24136122360335222,
+        "width": 2.6824116045979305
+      },
+      {
+        "center_freq": 22.855202420297697,
+        "height": 0.24519776980308983,
+        "width": 1.0000000000548135
+      },
+      {
+        "center_freq": 24.811482911195796,
+        "height": 0.196273869922015,
+        "width": 2.999731898653602
+      }
+    ]
   }
 }

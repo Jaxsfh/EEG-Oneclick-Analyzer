@@ -139,6 +139,26 @@ def main() -> int:
     corr_secondary, rmse_secondary = correlation_and_rmse(injected_processed, clean_original)
     clean_std = float(clean_original.std())
 
+    channel_names = eeg_names(clean_result.processed_raw)
+    per_channel: dict[str, dict] = {}
+    for index, name in enumerate(channel_names):
+        residual = injected_processed[index] - clean_processed[index]
+        rmse_channel = float(np.sqrt(np.mean(residual ** 2)))
+        std_channel = float(clean_processed[index].std())
+        per_channel[name] = {
+            "rmse_v": rmse_channel,
+            "clean_processed_std_v": std_channel,
+            "rmse_over_clean_processed_std": (
+                rmse_channel / std_channel if std_channel > 0 else None
+            ),
+        }
+    ranked = sorted(per_channel.items(), key=lambda item: item[1]["rmse_v"], reverse=True)
+    top_channel, top_stats = ranked[0]
+    second_rmse = ranked[1][1]["rmse_v"] if len(ranked) > 1 else None
+    kept_indices = [i for i, name in enumerate(channel_names) if name not in truth_bads]
+    residual_kept = (injected_processed - clean_processed)[kept_indices]
+    rmse_excluding = float(np.sqrt(np.mean(residual_kept ** 2))) if kept_indices else None
+
     report = {
         "source": str(CLEAN_SOURCE.relative_to(PROJECT_ROOT)),
         "crop_seconds": CROP_SECONDS,
@@ -155,6 +175,24 @@ def main() -> int:
         "V-03_recovery_correlation": corr_primary,
         "V-04_recovery_rmse": rmse_primary,
         "V-04_rmse_over_clean_std": rmse_primary / clean_std if clean_std > 0 else None,
+        "per_channel_rmse": per_channel,
+        "rmse_attribution": {
+            "top_channel": top_channel,
+            "top_rmse_v": top_stats["rmse_v"],
+            "second_channel": ranked[1][0] if len(ranked) > 1 else None,
+            "second_rmse_v": second_rmse,
+            "top_over_second": (
+                top_stats["rmse_v"] / second_rmse
+                if second_rmse and second_rmse > 0 else None
+            ),
+            "excluded_channels": sorted(truth_bads),
+            "rmse_excluding_injected_bads_v": rmse_excluding,
+            "rmse_excluding_injected_bads_over_clean_std": (
+                rmse_excluding / clean_std
+                if rmse_excluding is not None and clean_std > 0 else None
+            ),
+            "note": "排除注入坏道真值后的全局 RMSE 仅用于归因，不替代 V-04 主指标。",
+        },
         "secondary_vs_unprocessed_clean": {
             "correlation": corr_secondary,
             "rmse": rmse_secondary,
