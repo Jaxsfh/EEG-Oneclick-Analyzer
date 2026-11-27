@@ -115,7 +115,7 @@
 - [x] **多被试校准**：S001~S006 × R01/R04 = 12 个 PhysioNet 文件 + EEGLAB（共 13 文件），`scripts/calibrate_multisubject.py` → `outputs/calibration_multisubject.json`；输入哈希见 `scripts/calibration_manifest.json`
 - [x] **reject 250 复核**：合并 p90=194.2 µV（单记录 250.8 偏高），但 250 取值成立（合并保留 96.55%、最差被试 89.66%，328 epochs / 13 文件），升级为「6 被试校准」
 - [x] 18 项指标分布写回 03-validation.md 3.1；5 项未达标如实报告并分析原因，**未为达标降阈值**
-- [x] 纳入 EEGLAB 自带**真实已分段数据** `eeglab_data_epochs_ica.set`（80 epochs），替代派生夹具覆盖 OI-22
+- [x] 纳入 EEGLAB 自带**真实已分段数据** `eeglab_data_epochs_ica.set`（80 epochs）；无事件/已分段派生夹具已用并通过。**OI-22 置为「部分处置」**（派生夹具合规性待用户确认）
 - [x] 全量测试 **105 passed**
 - [ ] **待裁决 OI-27**：坏道检测 z 分数掩蔽效应 → 建议改稳健 z（中位数/MAD），修复后重跑 V-01~V-04
 - [ ] 参数扰动稳健性测试（`test_param_perturbation_sensitivity`）— 未实现

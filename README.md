@@ -2,9 +2,10 @@
 
 上传 EDF 或 SET 脑电文件，一键完成预处理、频谱和 ERP 分析，导出带解读的报告和可复现包。纯软件网页工具，不涉及硬件采集，不做临床诊断。
 
-> **当前状态：阶段 0（规范与骨架）已完成。业务逻辑尚未实现。**
-> 预处理、频谱、ERP、质量指标、解读、报告、复现包、界面**都还没有代码**，现在无法分析脑电数据。
-> 已可用的是：规范文档集、项目骨架、配置管理、日志、测试框架、测试数据下载与校验脚本。
+> **当前状态：阶段 0–2 已完成（规范与骨架、读取/体检/预处理、频谱/ERP/18 项指标、半合成与 EEGLAB 对照）；阶段 3–5 未实现。**
+> 已可用（Python API，无界面）：EDF/SET 读取、数据体检、陷波/带通/坏道插值/重参考/ICA/分段、频谱与五频段功率、ERP、质量指标与红黄绿评级。
+> **未实现**：界面（FR-06）、报告（FR-08）、解读（FR-09）、复现包（FR-10）、深度学习增强（FR-12/13）。
+> 当前全量测试 **122 项通过**（2026-11-27，无额外环境变量）。
 
 ---
 
@@ -79,9 +80,18 @@ python -m venv .venv
 .venv/Scripts/python.exe -m pip install -e .
 ```
 
-### 3.4 启动界面
+### 3.4 运行分析（当前无界面）
 
-**尚未实现**（FR-06，阶段 3）。实现后入口为 `src/ui/app.py`，届时在此补充启动命令。
+界面属阶段 3（FR-06），尚未实现。当前可通过 Python API 跑完整流水线：
+
+```python
+from core.pipeline import run_pipeline
+result = run_pipeline("data/raw/eeglab_sample/eeglab_data.set")
+print([r.step_id for r in result.records])   # S01_read … S14_metrics
+print(result.analysis["metrics"]["rating_counts"])
+```
+
+界面实现后入口为 `src/ui/app.py`，届时在此补充启动命令。
 
 ## 4. 目录结构
 
@@ -90,13 +100,13 @@ specs/                  规范文档集（唯一事实来源）
   00-constitution.md    项目原则 P1~P7、范围硬边界、诚实性约束
   01-requirements.md    FR-01~13 / NFR-01~04，含输入输出边界与测试名
   02-pipeline.md        StepRecord、17 步步骤链、读取/体检/预处理/频谱/ERP
-  03-validation.md      17 项质量指标、工具验证、阈值校准流程
+  03-validation.md      18 项质量指标、工具验证、阈值校准流程与校准登记表
   04-interpretation.md  规则 schema、禁用词、25 条解读规则
   05-ui-report.md       界面开关、报告 8 章节、复现包
   06-deep-learning.md   ICLabel 与去噪增强模块
   traceability.md       追溯矩阵（需求→规范→测试→模块，无空行）
-  open-issues.md        计划书矛盾/缺漏/不可行清单（22 项）
-config/default.yaml     全部参数与阈值（当前均为占位、未校准）
+  open-issues.md        计划书矛盾/缺漏/不可行清单（28 项）
+config/default.yaml     全部参数与阈值（逐项校准标记；除 reject 外均为占位）
 src/                    实现（core / reading / healthcheck / preprocess /
                         analysis / metrics / interpret / export / ui / dl）
 tests/                  测试，用例名带需求编号
@@ -105,7 +115,7 @@ data/raw/               数据缓存（不入库）
 plan.md                 骨架落地后的实际技术决策与已验证事实
 tasks.md                阶段 0~5 任务清单
 requirements.in         直接依赖
-requirements.lock.txt   精确版本锁定（63 包）
+requirements.lock.txt   精确版本锁定（66 个包；另含本项目 editable 安装）
 ```
 
 ## 5. 开发方式：规范驱动开发
@@ -120,7 +130,7 @@ requirements.lock.txt   精确版本锁定（63 包）
 
 - 所有数值、指标、结论必须来自实际运行结果；没跑过的不得声称已通过，无法验证的标注「未验证」。
 - 不得用随机信号冒充公开数据集；下载失败就停下来上报。
-- 全部阈值当前为**占位值、未校准**，必须用测试数据校准后写回规范并注明依据；不得为达标而调阈值。
+- 除 `preprocess.epoch.reject_peak_to_peak_uv`（6 被试校准）外，指标阈值均为**占位值、未校准**；必须用测试数据校准后写回规范并注明依据，不得为达标而调阈值。逐项状态见 `specs/03-validation.md` 第 3 节。
 - 解读只做描述性陈述，每句对应规则编号并附证据数值，数据不足时拒绝解读。
 
 ## 6. 测试数据集
@@ -135,4 +145,4 @@ requirements.lock.txt   精确版本锁定（63 包）
 
 ## 7. 已知待决问题
 
-见 `specs/open-issues.md`（22 项）。**阻塞阶段 1 的是 OI-02**：FR-03（P0）的默认 ICA 成分剔除方法依赖 FR-12（P1，阶段 5），需先裁决默认方法。
+见 `specs/open-issues.md`（28 项）。阶段 1 的 OI-02 已裁决（默认 ICLabel）；当前无阻塞阶段 2 的未决项，待裁决的主要是 OI-27（坏道 z 掩蔽效应）与 OI-01/06/11/12/14/15。

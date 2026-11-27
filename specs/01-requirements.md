@@ -1,11 +1,11 @@
 # 01 需求规格（FR / NFR）
 
-版本 v2.0 ｜ 日期 2026-11-26 ｜ 来源：计划书 v0.2 第 4 节 ｜ 状态：已定稿，含待决冲突标注
+版本 v2.1 ｜ 日期 2026-11-27 ｜ 来源：计划书 v0.2 第 4 节 ｜ 状态：已定稿，含待决冲突标注
 
 编号与优先级沿用计划书，不擅自改动。每条需求补充：输入、输出、边界情况、测试名、模块、阶段。
 标注含义：**占位** = 初始值待校准；**未验证** = 尚未实际运行验证；**待决** = 与计划书存在冲突，见 `specs/open-issues.md`，需用户裁决后才改规范。
 
-测试命名约定：`tests/test_<编号小写>_<主题>.py::test_<编号小写>_<场景>`。全部测试名登记在 `specs/traceability.md`，矩阵不得留空行。
+测试命名约定：`tests/test_<编号小写>_<主题>.py::test_<编号小写>_<场景>`。全部测试名登记在 `specs/traceability.md`，矩阵不得留空行；状态为「未实现」的需求，其测试名为计划项。
 
 ---
 
@@ -157,7 +157,7 @@
   - `tests/test_fr06_transparency.py::test_fr06_log_contains_name_params_rationale`
   - `tests/test_fr06_transparency.py::test_fr06_novice_hides_param_controls`
   - `tests/test_fr06_transparency.py::test_fr06_expert_allows_param_edit`
-- **状态**：未验证。
+- **状态**：未实现（阶段 3）。
 
 ### FR-07 质量评估
 
@@ -200,7 +200,7 @@
   - `tests/test_fr08_report.py::test_fr08_report_fails_on_mismatch`
   - `tests/test_fr08_report.py::test_fr08_limitations_section_present`
   - `tests/test_fr08_report.py::test_fr08_pdf_export`（依赖待决，见 OI-11）
-- **状态**：未验证。
+- **状态**：未实现（阶段 3；PDF 依赖待决 OI-11）。
 
 ### FR-09 规则化解读
 
@@ -221,7 +221,7 @@
   - `tests/test_fr09_interpret.py::test_fr09_numbers_only_from_step_record`
   - `tests/test_fr09_interpret.py::test_fr09_deterministic_output`
   - `tests/test_fr09_rules.py::test_rule_erp_01`（逐规则测试，规则清单见 04-interpretation.md）
-- **状态**：未验证。
+- **状态**：未实现（阶段 3；规则表 25 条，逐规则测试见 04-interpretation §5）。
 
 ### FR-10 复现包导出
 
@@ -239,7 +239,7 @@
   - `tests/test_fr10_repro.py::test_fr10_clean_env_rerun_consistent`
   - `tests/test_fr10_repro.py::test_fr10_input_hash_recorded`
   - `tests/test_fr10_repro.py::test_fr10_dependency_mismatch_stops`
-- **状态**：未验证。
+- **状态**：未实现（阶段 3；容差待决 OI-12）。
 
 ### FR-11 输入限制与错误提示
 
@@ -257,7 +257,7 @@
   - `tests/test_fr11_input_limits.py::test_fr11_corrupt_file_message`
   - `tests/test_fr11_input_limits.py::test_fr11_empty_file_message`
   - `tests/test_fr11_input_limits.py::test_fr11_non_ascii_path`
-- **状态**：未验证。**待决**：阶段 3 界面已可上传但校验在阶段 4，见 OI-14。
+- **状态**：**部分已验证**（2026-11-27）：6 项读取错误提示 + 8 项脆弱输入探针通过；大小上限 200 MB 仍为占位（OI-13）；界面校验留阶段 4（OI-14）。
 
 ### FR-12 ICA 成分分类方法可选
 
@@ -276,7 +276,7 @@
   - `tests/test_fr12_ic_methods.py::test_fr12_side_by_side_report`
   - `tests/test_fr12_ic_methods.py::test_fr12_fallback_without_montage`
   - `tests/test_fr12_ic_methods.py::test_fr12_model_name_and_version_recorded`
-- **状态**：未验证。依赖已安装（mne-icalabel 0.10.0 + onnxruntime 1.32.0），**权重下载与推理尚未实测**。
+- **状态**：未实现（阶段 5）。依赖已安装（mne-icalabel 0.10.0 + onnxruntime 1.32.0），**权重下载与推理尚未实测**。
 
 ### FR-13 可选深度学习去噪
 
@@ -295,7 +295,7 @@
   - `tests/test_fr13_dl_denoise.py::test_fr13_before_after_comparison`
   - `tests/test_fr13_dl_denoise.py::test_fr13_weight_hash_in_bundle`
   - `tests/test_fr13_dl_denoise.py::test_fr13_auto_disable_on_mismatch`
-- **状态**：未验证。torch **未安装**；EEGdenoiseNet 获取脚本留阶段 5。
+- **状态**：未实现（阶段 5）。torch **未安装**；EEGdenoiseNet 获取脚本留阶段 5。
 
 ---
 
@@ -308,7 +308,7 @@
 - **输入**：典型规模数据 + 默认配置。**输出**：各步骤耗时与总耗时（写入步骤记录 `duration_s`）。
 - **边界情况**：超过上限 → 如实报告实测值，不得为达标而削减步骤；大文件由 FR-11 上限拦截。
 - **测试名**：`tests/test_nfr01_performance.py::test_nfr01_default_pipeline_runtime`（阶段 4 启用，当前 skip 并标注原因）
-- **状态**：**未验证 / 阈值为占位**。原文「以实测为准」当前不可检验，见 OI-16。
+- **状态**：**未实现（阶段 4）/ 阈值为占位**。原文「以实测为准」当前不可检验，见 OI-16。
 
 ### NFR-02 可用性
 
@@ -317,7 +317,7 @@
 - **输入**：上传文件 + 一次「一键分析」点击。**输出**：完整报告 + 复现包。
 - **边界情况**：专家模式为可选路径，不得成为默认流程的前置条件；错误提示必须是自然语言而非 traceback。
 - **测试名**：`tests/test_nfr02_usability.py::test_nfr02_no_code_full_flow`（阶段 3/4，界面端到端）
-- **状态**：未验证。
+- **状态**：未实现（阶段 3–4）。
 
 ### NFR-03 可复现
 
@@ -325,8 +325,8 @@
 - **可检验化**：同输入同配置连续运行 2 次，全部数值指标与解读文本一致（容差见 OI-12，占位相对误差 ≤ 1e-6）；随机种子统一来自配置。
 - **输入**：同一文件 + 同一配置 + 同一 lock 环境。**输出**：两次运行的指标与解读。
 - **边界情况**：ICA 等含随机性的步骤必须显式传种子；BLAS 多线程导致的浮点差异需在容差内；跨平台一致性不作为验收目标（未验证）。
-- **测试名**：`tests/test_nfr03_reproducibility.py::test_nfr03_same_input_same_result`
-- **状态**：未验证。
+- **测试名**：计划（阶段 4）：`tests/test_nfr03_reproducibility.py`；阶段 1 已落地 `tests/test_fr03_preprocess.py::test_fr03_reproducible_two_runs`
+- **状态**：**部分已验证**（阶段 1 步骤链两次运行一致；全流程待阶段 4）。
 
 ### NFR-04 可维护
 
@@ -334,8 +334,8 @@
 - **可检验化**：每个处理步骤为纯函数（不修改输入对象、不依赖全局状态、不直接读写界面），可单独调用并断言输出；步骤记录由函数返回值携带。
 - **输入**：单步所需数据与参数。**输出**：新数据对象 + 步骤记录。
 - **边界情况**：不得在步骤函数内直接渲染界面或写报告；副作用（落盘图）集中在导出层。
-- **测试名**：`tests/test_nfr04_maintainability.py::test_nfr04_steps_are_pure_functions`
-- **状态**：未验证。
+- **测试名**：计划（阶段 4）：`tests/test_nfr04_maintainability.py`；阶段 1 已落地 `tests/test_fr03_preprocess.py::test_fr03_steps_do_not_mutate_input`
+- **状态**：**部分已验证**（陷波/带通/重参考不修改输入；其余步骤待补）。
 
 ---
 
@@ -358,3 +358,4 @@
 | 2026-11-26 | v1.1 | FR-01 边界补通道名规范化、EOG 识别、montage 以规范化后判定；新增 3 个测试名（normalization / montage_after_normalization / eog_channels_identified）；FR-01 与 FR-11 模块由 `src/io/` 改为 `src/reading/`；FR-11 规范引用改为 02-pipeline 1.5 | 阶段 0 实测发现通道名与 EOG 问题（OI-20/OI-21）；`src/io/` 在 src 布局下会遮蔽 Python 标准库 `io` | FR-01、FR-11 的模块路径与测试清单；验收标准原文未改动 |
 | 2026-11-26 | v1.2 | FR-03 状态由「待决 OI-02」改为已裁决：默认 ICLabel，电极位置缺失或通道太少退回规则法；ICLabel 默认路径提前到阶段 1，FR-12 并列对比仍留阶段 5 | 用户 2026-11-26 裁决 OI-02 | FR-03、FR-12 的阶段划分；**优先级与验收标准原文未改动** |
 | 2026-11-26 | v2.0 | 落实用户裁决：FR-02 输出字段改名为 `raw_screen_*` 且初筛不评级；FR-03 已分段输入改为整链不预处理、阶段 2 须支持 Epochs；FR-04 gamma 定为 30–40 且改用 fooof 1.1.1 + 适配器；FR-07 指标总数 17→18；FR-08 报告支持没有 ERP 部分、已分段须注明无法评价预处理质量 | 用户 2026-11-26 裁决 OI-03/04/08/23/24/25；计划书 v0.2 第 6.1 节 ICA 指标改为 5 项 | FR-02/03/04/07/08；**FR-08 验收标准实质放宽（ERP 章节可省略）**，已记录原因与影响 |
+| 2026-11-27 | v2.1 | 审查 01 L3：各 FR/NFR 状态与矩阵对齐（FR-01/02/03/04/05/07 已验证；FR-11、NFR-03/04 部分已验证；其余未实现）；同步 FR-01/02/03/04/05/07 测试名，删除不存在的 `test_fr07_rag_rating_and_thresholds`；NFR-03/04 的全流程测试标为计划项 | 审查 01 L3/M2 指出 01-requirements 状态与矩阵不一致、部分测试名不存在 | 各需求的「状态」行与测试清单；**验收标准原文未改动** |
