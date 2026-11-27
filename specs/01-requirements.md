@@ -186,7 +186,7 @@
   - `tests/test_fr07_metrics.py::test_fr07_coverage_on_physionet`
   - `tests/test_fr07_metrics.py::test_fr07_rating_boundaries_for_every_metric`
   - `tests/test_fr07_metrics.py::test_fr07_m_hc_02_yellow_upper_bound_is_two`
-- **状态**：**已验证**（2026-11-27，11 项通过）。除 reject 外全部阈值为**占位、未校准**（逐项标记见 03-validation §3）。
+- **状态**：**已验证**（2026-11-27，25 项通过，含逐指标端点参数化）。除 reject 外全部阈值为**占位、未校准**（逐项标记见 03-validation §3）。
 
 ### FR-08 报告导出
 
