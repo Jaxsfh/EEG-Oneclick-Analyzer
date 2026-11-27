@@ -129,3 +129,35 @@ def test_nfr04_config_calibration_flags_match_spec():
                 )
         else:
             assert get(config, key) is expected, f"{key} 应为 {expected}"
+
+
+def _strict_forbidden_words() -> list[str]:
+    for line in INTERPRETATION.read_text(encoding="utf-8").splitlines():
+        if line.startswith("- **严格禁用词**"):
+            return [
+                word for word in re.findall(r"`([^`]+)`", line)
+                if "." not in word
+            ]
+    raise AssertionError("04-interpretation 缺少「严格禁用词」条目")
+
+
+def test_nfr04_forbidden_words_match_spec():
+    config = load_config()
+    assert set(get(config, "interpret.forbidden_words")) == set(_strict_forbidden_words())
+
+
+def test_nfr04_rule_templates_avoid_forbidden_words():
+    forbidden = _strict_forbidden_words()
+    text = INTERPRETATION.read_text(encoding="utf-8")
+    table_text = text.split("## 4. 规则清单", 1)[1].split("## 5.", 1)[0]
+    violations = []
+    for line in table_text.splitlines():
+        match = re.match(r"\|\s*(R-[A-Z]+-\d+)\s*\|", line)
+        if not match:
+            continue
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        template = cells[2] if len(cells) > 2 else ""
+        for word in forbidden:
+            if word in template:
+                violations.append((match.group(1), word))
+    assert violations == [], f"规则模板含严格禁用词：{violations}"

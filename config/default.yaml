@@ -102,6 +102,7 @@ metrics:
   # M-HC-01 坏道比例：口径为「用于插值的坏道」，在 S05 取值并评级；S02「原始数据初筛」不评级（OI-25）
 
 interpret:
+  # 严格禁用词：与 specs/04-interpretation.md §2 的「严格禁用词」完全一致，不设豁免
   forbidden_words: ["证明", "诊断", "确诊", "表明被试", "显著", "p 值", "显著性", "组间差异", "患有", "疾病"]
   min_channels_limitation: 32   # 占位（R-LIM-02）
   psd_refuse_r2: 0.75           # 占位（R-PSD-02）
