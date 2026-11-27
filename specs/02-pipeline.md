@@ -1,6 +1,6 @@
 # 02 预处理与分析流水线规范
 
-版本 v2.7 ｜ 日期 2026-11-27 ｜ 来源：计划书 v0.2 第 5 节 ｜ 覆盖：FR-01, FR-02, FR-03, FR-04, FR-05, FR-11, NFR-03, NFR-04
+版本 v2.8 ｜ 日期 2026-11-27 ｜ 来源：计划书 v0.2 第 5 节 ｜ 覆盖：FR-01, FR-02, FR-03, FR-04, FR-05, FR-11, NFR-03, NFR-04
 
 **除明确注明已校准者外，数值参数均为占位值，未经测试数据校准。** 机器可读实例见 `config/default.yaml`，两者必须一致；改参数先改本文件再改 YAML 再改代码。逐项校准状态见 03-validation.md 第 3 节登记表。
 
@@ -256,13 +256,38 @@ S01_read → S02_healthcheck → S03_notch → S04_bandpass → S05_bads_detect
 
 ---
 
+## 7. 实现索引（步骤 → 模块）
+
+本索引只用于代码追溯，不复制计划书技术方案；模块与函数名以实际代码为准。
+
+| 步骤 | 实现 | 规范 |
+| --- | --- | --- |
+| S01_read | `src/reading/loader.py::load` | §1 |
+| S02_healthcheck | `src/healthcheck/checks.py::run` | §2 |
+| S03_notch | `src/preprocess/filters.py::run_notch` | §3.1 |
+| S04_bandpass | `src/preprocess/filters.py::run_bandpass` | §3.2 |
+| S05_bads_detect | `src/preprocess/bads.py::run_detect` | §3.3 |
+| S06_bads_interpolate | `src/preprocess/bads.py::run_interpolate` | §3.3 |
+| S07_rereference | `src/preprocess/reference.py::run_rereference` | §3.4 |
+| S08_ica_fit | `src/preprocess/ica/run.py::run_fit` | §3.5 |
+| S09_ica_classify | `src/preprocess/ica/run.py::run_classify` | §3.5 |
+| S10_ica_apply | `src/preprocess/ica/run.py::run_apply` | §3.5 |
+| S11_epoch | `src/preprocess/epoch.py::run_epoch` | §3.6 |
+| S12_spectrum | `src/analysis/spectrum.py::run` | §4 |
+| S13_erp | `src/analysis/erp.py::run` | §5 |
+| S14_metrics | `src/metrics/rating.py::run` | 03-validation.md §1 |
+
+已分段输入的步骤链见 §3.8。
+
+---
+
 ## 8. 阶段 1 默认参数校准依据（实测）
 
 证据文件：`outputs/calibration_stage1.json`（由 `scripts/calibrate_defaults.py` 生成，可复现）。
 运行环境：CPython 3.12.16 / mne 1.13.2 / numpy 2.5.5 / scipy 1.18.1，Windows，CPU。
 运行方式：默认配置、无人工干预、单次完整流水线。
 
-### 8.1 实测结果汇总（v2.0 口径重跑，2026-11-26）
+### 8.1 实测结果汇总（v2.0 口径，2026-11-27 复跑）
 
 | 数据集 | 总耗时 | M-FIL-01 (dB) | M-FIL-02 | M-BAD-01 | M-ICA-01 | M-ICA-03 方差下降比 | M-ICA-04 EOG方差剔除 | M-ICA-05 保留率 | M-HC-01 插值口径 | epoch 保留 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -318,3 +343,4 @@ S01_read → S02_healthcheck → S03_notch → S04_bandpass → S05_bads_detect
 | 2026-11-27 | v2.5 | 审查 01 M8：§2 有效时长口径写明「滑窗内平坦通道占比 < `healthcheck.flat_majority_fraction`（占位 0.5）的时间累计」，0.5 移入 config | 审查 01 M8 指出 0.5 为硬编码魔法数字且规范口径与代码不一致 | §2、M-HC-04；口径参数变为可配置 |
 | 2026-11-27 | v2.6 | 审查 01 M9：§3.3 明确 z 阈值统一来自 `healthcheck.noisy_z_threshold`，删除冗余 `preprocess.bads.z_threshold`；S05 参数记录 `z_threshold_source` | 审查 01 M9 指出该键是死参数，专家模式改它不生效且步骤记录与实际不符 | §3.3、config；新增专家模式阈值生效测试 |
 | 2026-11-27 | v2.7 | 审查 01 M10：§5 写明已分段输入的基线规则——无基线标记按 config 施加并记 `baseline_source=config`；已有标记不重复施加；窗超出范围不施加并降级；Raw 由 S11 施加 | 审查 01 M10 指出已分段输入 ERP `baseline_applied=None` 却列基线窗 | §5；新增 3 项基线测试；S13 记录新增 baseline_source/applied_by_tool |
+| 2026-11-27 | v2.8 | 审查 01 L7：补第 7 节「实现索引（步骤 → 模块）」；§8.1 标题日期更新为 2026-11-27 复跑 | 章节号缺 §7，且 M6 复跑后标题日期未同步 | 第 7 节新增、8.1 标题；内容无实质变更 |
