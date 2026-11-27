@@ -161,3 +161,21 @@ def test_nfr04_rule_templates_avoid_forbidden_words():
             if word in template:
                 violations.append((match.group(1), word))
     assert violations == [], f"规则模板含严格禁用词：{violations}"
+
+
+def _conditional_forbidden_words() -> list[str]:
+    for line in INTERPRETATION.read_text(encoding="utf-8").splitlines():
+        if line.startswith("- **条件式禁用词**"):
+            return [
+                word for word in re.findall(r"`([^`]+)`", line)
+                if "." not in word and "_" not in word
+            ]
+    raise AssertionError("04-interpretation 缺少「条件式禁用词」条目")
+
+
+def test_nfr04_conditional_forbidden_words_match_spec():
+    config = load_config()
+    registered = get(config, "interpret.conditional_forbidden")
+    assert set(registered["words"]) == set(_conditional_forbidden_words())
+    assert registered["enforcement"] == "manual_review"
+    assert not set(registered["words"]) & set(get(config, "interpret.forbidden_words"))

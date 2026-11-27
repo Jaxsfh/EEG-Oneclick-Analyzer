@@ -1,6 +1,6 @@
 # 追溯矩阵
 
-版本 v3.9 ｜ 日期 2026-11-27 ｜ 要求来源：计划书 8.1 / 8.2 ｜ 规则：**矩阵不得留空行**，每行必须有规范、测试名、模块。
+版本 v3.10 ｜ 日期 2026-11-27 ｜ 要求来源：计划书 8.1 / 8.2 ｜ 规则：**矩阵不得留空行**，每行必须有规范、测试名、模块。
 
 **测试名登记规则**：状态含「已验证 / 部分已验证」的行，登记的 node ID 必须在 `pytest --collect-only` 中存在（测试 `test_nfr04_matrix_test_names_exist` 守卫）；状态为「未实现」的行，测试名为计划项，以「计划（阶段 N）」标注，不参与存在性校验。
 
@@ -34,7 +34,7 @@
 | NFR-01 性能 | 01-requirements.md#NFR-01 | `tests/test_nfr01_performance.py::test_nfr01_default_pipeline_runtime` | `src/core/`（步骤记录 duration_s）、全流程 | 4 | 未实现（上限 120 s 为占位，OI-16） |
 | NFR-02 可用性 | 01-requirements.md#NFR-02；05-ui-report.md 1.3 | `tests/test_nfr02_usability.py::test_nfr02_no_code_full_flow` | `src/ui/` | 3–4 | 未实现 |
 | NFR-03 可复现 | 01-requirements.md#NFR-03；05-ui-report.md 3.2 | `tests/test_fr03_preprocess.py::test_fr03_reproducible_two_runs`（阶段 1 已落地，比对哈希+指标+参数）<br>计划（阶段 4）：全流程复现测试（`tests/test_nfr03_reproducibility.py`） | `src/core/config.py`、`src/core/step_record.py`、`src/export/repro.py` | 1（已部分）–4 | **部分已验证**：阶段 1 步骤链两次运行完全一致；容差待决 OI-12 |
-| NFR-04 可维护 | 01-requirements.md#NFR-04；02-pipeline.md 第 0 节 | `tests/test_fr03_preprocess.py::test_fr03_steps_do_not_mutate_input`（阶段 1 已落地）<br>`tests/test_nfr04_docs_consistency.py::test_nfr04_matrix_test_names_exist`<br>`::test_nfr04_rule_count_matches_spec`<br>`::test_nfr04_config_calibration_flags_match_spec`<br>`::test_nfr04_forbidden_words_match_spec`<br>`::test_nfr04_rule_templates_avoid_forbidden_words`（文档一致性）<br>计划（阶段 4）：全步骤纯函数测试（`tests/test_nfr04_maintainability.py`） | 全部步骤模块 | 1（已部分）–4 | **部分已验证**：陷波/带通/重参考不修改输入；文档一致性 5 项通过；其余步骤待补 |
+| NFR-04 可维护 | 01-requirements.md#NFR-04；02-pipeline.md 第 0 节 | `tests/test_fr03_preprocess.py::test_fr03_steps_do_not_mutate_input`（阶段 1 已落地）<br>`tests/test_nfr04_docs_consistency.py::test_nfr04_matrix_test_names_exist`<br>`::test_nfr04_rule_count_matches_spec`<br>`::test_nfr04_config_calibration_flags_match_spec`<br>`::test_nfr04_forbidden_words_match_spec`<br>`::test_nfr04_rule_templates_avoid_forbidden_words`<br>`::test_nfr04_conditional_forbidden_words_match_spec`（文档一致性）<br>计划（阶段 4）：全步骤纯函数测试（`tests/test_nfr04_maintainability.py`） | 全部步骤模块 | 1（已部分）–4 | **部分已验证**：陷波/带通/重参考不修改输入；文档一致性 6 项通过；其余步骤待补 |
 
 ## 3. 工具验证（计划书 6.2 / 6.4）
 
@@ -114,7 +114,7 @@
 | 全量测试 | **147 passed, 0 failed**（72.33 s，无额外环境变量） | `pytest -q` |
 | 批次 A（S1/S3/M1/M11/M12 + 8 项脆弱输入探针） | 122 passed | 提交 3b17c01…47a81c6 |
 | 批次 B（S2 补 S006R04 重跑） | 6 被试 13 文件、328 epochs；p90 194.2 µV；250 µV 保留 96.55% / 最差 89.66% | `outputs/calibration_multisubject.json` |
-| 文档一致性 | 矩阵测试名存在、规则数 25、config 逐项校准标记、禁用词与模板扫描一致 | `tests/test_nfr04_docs_consistency.py` 5 项 |
+| 文档一致性 | 矩阵测试名存在、规则数 25、config 逐项校准标记、禁用词/模板/条件式登记一致 | `tests/test_nfr04_docs_consistency.py` 6 项 |
 
 ## 7. 变更记录
 
@@ -134,3 +134,4 @@
 | 2026-11-27 | v3.7 | 审查 01 批次 C M9：FR-03 增补 z 阈值专家模式生效测试，状态 35→36 项 | 删除死参数 preprocess.bads.z_threshold 后需证明阈值改动确实影响 S05 | FR-03 行；矩阵无空行 |
 | 2026-11-27 | v3.8 | 审查 01 批次 C M10：FR-05 增补已分段输入基线施加与超范围降级测试，状态 8→10 项 | 已分段输入此前未施加基线且 params 列基线窗 | FR-05 行；矩阵无空行 |
 | 2026-11-27 | v3.9 | 审查 01 批次 C L12 与端点参数化：FR-07 状态 11→25 项（逐指标 15 个端点用例）；6.3 全量更新为 147 passed；文档一致性 5 项 | 端点测试改为逐指标参数化，失败可定位到具体指标；L12 仅规范口径无新增测试 | FR-07 行、6.3；矩阵无空行 |
+| 2026-11-27 | v3.10 | 审查 01 批次 D L9：NFR-04 文档一致性增补条件式禁用词登记校验（6 项） | config 新增 conditional_forbidden 机制，需防漂移 | NFR-04 行；矩阵无空行 |

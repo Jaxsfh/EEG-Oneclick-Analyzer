@@ -104,6 +104,10 @@ metrics:
 interpret:
   # 严格禁用词：与 specs/04-interpretation.md §2 的「严格禁用词」完全一致，不设豁免
   forbidden_words: ["证明", "诊断", "确诊", "表明被试", "显著", "p 值", "显著性", "组间差异", "患有", "疾病"]
+  # 条件式禁用词：判定方式见 04-interpretation §2；FR-09 实现前仅登记，不自动扫描
+  conditional_forbidden:
+    words: ["正常", "异常"]
+    enforcement: "manual_review"
   min_channels_limitation: 32   # 占位（R-LIM-02）
   psd_refuse_r2: 0.75           # 占位（R-PSD-02）
   bad_corr_low: 0.30            # 占位（R-BAD-01）
