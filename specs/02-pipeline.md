@@ -1,6 +1,6 @@
 # 02 预处理与分析流水线规范
 
-版本 v2.6 ｜ 日期 2026-11-27 ｜ 来源：计划书 v0.2 第 5 节 ｜ 覆盖：FR-01, FR-02, FR-03, FR-04, FR-05, FR-11, NFR-03, NFR-04
+版本 v2.7 ｜ 日期 2026-11-27 ｜ 来源：计划书 v0.2 第 5 节 ｜ 覆盖：FR-01, FR-02, FR-03, FR-04, FR-05, FR-11, NFR-03, NFR-04
 
 **除明确注明已校准者外，数值参数均为占位值，未经测试数据校准。** 机器可读实例见 `config/default.yaml`，两者必须一致；改参数先改本文件再改 YAML 再改代码。逐项校准状态见 03-validation.md 第 3 节登记表。
 
@@ -233,7 +233,7 @@ S01_read → S02_healthcheck → S03_notch → S04_bandpass → S05_bads_detect
 ## 5. ERP 分析（FR-05）
 
 - 按条件平均：`erp.event_id` 映射事件类型到条件；未映射的事件不参与平均并记录。
-- 基线校正：`erp.baseline`（占位 [-0.2, 0.0] s）。
+- 基线校正：`erp.baseline`（占位 [-0.2, 0.0] s）。**已分段输入（审查 01 M10 裁决）**：若 `Epochs.baseline` 为 None（从 SET 读取时 MNE 不保留基线标记），按配置施加基线，步骤记录写 `baseline_source="config"`、`baseline_applied_by_tool=true`；若输入已带基线标记（`Epochs.baseline` 非 None），**不重复施加**，写 `baseline_source="input"`；基线窗超出数据时间范围时不施加、不崩溃，写 `baseline_source="unavailable"` 且状态降级。Raw 输入由 S11 按 `preprocess.epoch.baseline` 施加，ERP 不重复施加。步骤记录与报告均须注明基线的来源与窗口。
 - 峰值与潜伏期：在 `erp.peak_search_window`（占位 [0.05, 0.6] s）内搜索；成分名与搜索窗须按数据集校准，窗内无极值则记为不可用。
 - 最小 trial 数 `erp.min_trials`（占位 30，来自计划书 R-ERP-01）→ 低于则拒绝解读。
 - 指标：`M-ERP-01` 奇偶 trial 分半信度、`M-ERP-02` 标准化测量误差 SME。
@@ -317,3 +317,4 @@ S01_read → S02_healthcheck → S03_notch → S04_bandpass → S05_bads_detect
 | 2026-11-27 | v2.4 | 审查 01 M14：删除头部「所有数值均为占位」全称声明，改为「除注明已校准者外」；删除 reject 的「临时值 / 单记录校准」标签，统一为「已校准：6 被试」；§8.2 校准说明改为 6 被试样本并保留泛化性限制 | 与 S2 更正后的样本描述一致；逐项校准状态登记在 03-validation.md 第 3 节并由测试守卫 | 头部、3.6、8.2；无参数值变更 |
 | 2026-11-27 | v2.5 | 审查 01 M8：§2 有效时长口径写明「滑窗内平坦通道占比 < `healthcheck.flat_majority_fraction`（占位 0.5）的时间累计」，0.5 移入 config | 审查 01 M8 指出 0.5 为硬编码魔法数字且规范口径与代码不一致 | §2、M-HC-04；口径参数变为可配置 |
 | 2026-11-27 | v2.6 | 审查 01 M9：§3.3 明确 z 阈值统一来自 `healthcheck.noisy_z_threshold`，删除冗余 `preprocess.bads.z_threshold`；S05 参数记录 `z_threshold_source` | 审查 01 M9 指出该键是死参数，专家模式改它不生效且步骤记录与实际不符 | §3.3、config；新增专家模式阈值生效测试 |
+| 2026-11-27 | v2.7 | 审查 01 M10：§5 写明已分段输入的基线规则——无基线标记按 config 施加并记 `baseline_source=config`；已有标记不重复施加；窗超出范围不施加并降级；Raw 由 S11 施加 | 审查 01 M10 指出已分段输入 ERP `baseline_applied=None` 却列基线窗 | §5；新增 3 项基线测试；S13 记录新增 baseline_source/applied_by_tool |

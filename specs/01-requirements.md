@@ -140,7 +140,9 @@
   - `tests/test_fr05_erp.py::test_fr05_split_half_needs_four_trials`
   - `tests/test_fr05_erp.py::test_fr05_split_half_is_uncentered_correlation`
   - `tests/test_fr05_erp.py::test_fr05_metrics_present`
-- **状态**：**已验证**（2026-11-27，8 项通过）。P1 功能被 P0 的 FR-08 报告依赖，见 OI-04。
+  - `tests/test_fr05_erp.py::test_fr05_epoched_input_baseline_applied_from_config`
+  - `tests/test_fr05_erp.py::test_fr05_baseline_outside_epochs_not_applied`
+- **状态**：**已验证**（2026-11-27，10 项通过）。P1 功能被 P0 的 FR-08 报告依赖，见 OI-04。
 
 ### FR-06 透明度开关
 

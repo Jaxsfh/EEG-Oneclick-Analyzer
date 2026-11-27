@@ -8,6 +8,7 @@ import pytest
 
 from analysis.erp import run, sme_mean_amplitude, split_half_reliability
 from core.config import load_config
+from reading.loader import load
 
 
 def test_fr05_condition_average_and_baseline(eeglab_pipeline):
@@ -15,9 +16,47 @@ def test_fr05_condition_average_and_baseline(eeglab_pipeline):
     assert set(erp["conditions"]) == {"rt", "square"}
     assert erp["baseline"] == [-0.2, 0.0]
     assert erp["baseline_applied"] == [-0.2, 0.0]
+    assert erp["baseline_source"] == "input"
     for condition in erp["conditions"].values():
         assert condition["n_trials"] > 0
         assert condition["peaks"]
+
+
+def test_fr05_epoched_input_baseline_applied_from_config(epoched_set, default_config):
+    """审查 01 M10：已分段输入按配置施加基线，输入不被修改，且与预校正输入结果一致。"""
+    data, meta, _ = load(epoched_set, default_config)
+    assert data.baseline is None
+    before = data.get_data().copy()
+
+    result, record = run(data, default_config, order=13, meta=meta)
+    assert record.params["baseline_source"] == "config"
+    assert record.params["baseline_applied_by_tool"] is True
+    assert result["baseline_applied"] == [-0.2, 0.0]
+    assert np.array_equal(before, data.get_data())
+
+    corrected = data.copy().apply_baseline((-0.2, 0.0), verbose="ERROR")
+    pre_result, pre_record = run(corrected, default_config, order=13, meta=meta)
+    assert pre_record.params["baseline_source"] == "input"
+    assert pre_record.params["baseline_applied_by_tool"] is False
+    for condition in result["conditions"]:
+        auto = [p["peak_amplitude_uv"] for p in result["conditions"][condition]["peaks"]]
+        pre = [p["peak_amplitude_uv"] for p in pre_result["conditions"][condition]["peaks"]]
+        assert auto == pytest.approx(pre, rel=1e-9)
+
+
+def test_fr05_baseline_outside_epochs_not_applied(eeglab_raw, default_config):
+    """审查 01 M10：基线窗超出数据范围时不施加、不崩溃，状态降级并说明。"""
+    raw, meta = eeglab_raw
+    events, event_id = mne.events_from_annotations(raw, verbose="ERROR")
+    epochs = mne.Epochs(
+        raw, events[:20], event_id=event_id, tmin=0.0, tmax=0.5,
+        baseline=None, preload=True, verbose="ERROR",
+    )
+    result, record = run(epochs, default_config, order=13, meta=meta)
+    assert record.status == "degraded"
+    assert record.params["baseline_source"] == "unavailable"
+    assert "超出数据时间范围" in record.reason
+    assert result["baseline_applied"] is None
 
 
 def test_fr05_peak_and_latency(eeglab_pipeline):

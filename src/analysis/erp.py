@@ -90,10 +90,36 @@ def run(
 
         times = data.times
         mask = _window_mask(times, window)
+        input_baseline = list(data.baseline) if data.baseline is not None else None
+        baseline_by_tool = False
+        baseline_source = "input" if input_baseline is not None else "config"
+        effective_baseline = input_baseline
+        baseline_note = ""
+        working = data
+        if input_baseline is not None:
+            baseline_note = f"输入已带基线 {input_baseline}，未重复施加。"
+        elif baseline[0] < float(data.tmin) or baseline[1] > float(data.tmax):
+            baseline_source = "unavailable"
+            baseline_note = (
+                f"基线窗 {list(baseline)} 超出数据时间范围 "
+                f"[{float(data.tmin):.3f}, {float(data.tmax):.3f}]，未施加基线。"
+            )
+        else:
+            working = data.copy().apply_baseline(baseline, verbose="ERROR")
+            baseline_by_tool = True
+            effective_baseline = list(baseline)
+            baseline_note = f"已按配置施加基线 {list(baseline)} s。"
+        params = {
+            **params,
+            "baseline": list(baseline),
+            "input_baseline": input_baseline,
+            "baseline_source": baseline_source,
+            "baseline_applied_by_tool": baseline_by_tool,
+        }
         conditions: dict[str, Any] = {}
         evoked_list = []
-        for condition in data.event_id:
-            subset = data[condition]
+        for condition in working.event_id:
+            subset = working[condition]
             n_trials = len(subset)
             evoked = subset.average()
             evoked_list.append(evoked)
@@ -125,7 +151,10 @@ def run(
             "conditions": conditions,
             "peak_search_window": list(window),
             "baseline": list(baseline),
-            "baseline_applied": list(data.baseline) if data.baseline is not None else None,
+            "input_baseline": input_baseline,
+            "baseline_applied": effective_baseline,
+            "baseline_applied_by_tool": baseline_by_tool,
+            "baseline_source": baseline_source,
             "min_trials": min_trials,
             "n_conditions": len(conditions),
             "interpretation_allowed": {
@@ -133,14 +162,14 @@ def run(
             },
         }
         insufficient = [name for name, c in conditions.items() if not c["meets_min_trials"]]
-        status = "degraded" if insufficient else "ok"
+        status = "degraded" if (insufficient or baseline_source == "unavailable") else "ok"
         reason = (
-            f"按 {len(conditions)} 个条件平均，基线 {list(baseline)} s，搜索窗 {list(window)} s。"
+            f"按 {len(conditions)} 个条件平均，{baseline_note}搜索窗 {list(window)} s。"
             + (f" 条件 {insufficient} 的 trial 数低于 {min_trials}，拒绝解读。" if insufficient else "")
         )
         record = StepRecord(
             step_id="S13_erp", order=order, name="ERP 分析", requirement="FR-05",
-            params={**params, "event_id": dict(data.event_id)},
+            params={**params, "event_id": dict(working.event_id)},
             status=status, reason=reason,
             metrics_before={"n_epochs": len(data)},
             metrics_after={
@@ -151,9 +180,10 @@ def run(
                     for name, c in conditions.items()
                 },
                 "insufficient_conditions": insufficient,
+                "baseline_source": baseline_source,
             },
             duration_s=timer.elapsed, input_hash=input_hash,
-            output_hash=input_hash, software=software_versions(),
+            output_hash=fingerprint(working), software=software_versions(),
         )
     record.duration_s = timer.elapsed
     return result, record
