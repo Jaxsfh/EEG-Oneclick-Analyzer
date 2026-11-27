@@ -163,7 +163,9 @@
   - `tests/test_fr06_transparency.py::test_fr06_log_contains_name_params_rationale`
   - `tests/test_fr06_transparency.py::test_fr06_novice_hides_param_controls`
   - `tests/test_fr06_transparency.py::test_fr06_expert_allows_param_edit`
-- **状态**：未实现（阶段 3）。
+  - `tests/test_fr06_transparency.py::test_fr06_streamlit_app_smoke`
+  - `tests/test_fr06_transparency.py::test_fr06_streamlit_end_to_end`
+- **状态**：**已验证**（2026-11-27，7 项通过，含 AppTest 端到端）。
 
 ### FR-07 质量评估
 

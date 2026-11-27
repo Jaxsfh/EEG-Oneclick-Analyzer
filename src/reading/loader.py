@@ -182,7 +182,7 @@ def load(path: str | Path, config: dict[str, Any], order: int = 1) -> tuple[Any,
             "input_hash": fingerprint(data),
         }
         status = "degraded" if (unmatched or not montage_available) else "ok"
-        reason = ""
+        reason = f"读取成功（{reader}）：{n_channels} 个通道，{n_events} 个事件。"
         if status == "degraded":
             reason = (
                 f"通道名规范化后仍有 {len(unmatched)} 个通道未匹配标准电极位置；"
