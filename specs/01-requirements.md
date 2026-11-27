@@ -252,7 +252,7 @@
   - `tests/test_fr10_repro.py::test_fr10_clean_env_rerun_consistent`
   - `tests/test_fr10_repro.py::test_fr10_input_hash_recorded`
   - `tests/test_fr10_repro.py::test_fr10_dependency_mismatch_stops`
-- **状态**：未实现（阶段 3；容差待决 OI-12）。
+- **状态**：**已验证**（2026-11-27，4 项通过）。干净 venv 重跑指标一致、解读文本一致；容差仍为占位（OI-12）。
 
 ### FR-11 输入限制与错误提示
 
