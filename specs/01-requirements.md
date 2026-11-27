@@ -35,7 +35,8 @@
   - `tests/test_fr01_io.py::test_fr01_channel_name_normalization`
   - `tests/test_fr01_io.py::test_fr01_montage_after_normalization`
   - `tests/test_fr01_io.py::test_fr01_eog_channels_identified`
-- **状态**：未验证（阶段 1 实现）。数据源可达性已在阶段 0 实测，见 `scripts/fetch_test_data.py`。
+  - `tests/test_fr01_io.py::test_fr01_edf_with_only_bad_acq_skip_annotation_reads_as_no_events`
+- **状态**：**已验证**（2026-11-27，9 项 + 数据可用性 4 项通过）。数据源可达性见 `scripts/fetch_test_data.py`。
 
 ### FR-02 数据体检
 
@@ -55,7 +56,10 @@
   - `tests/test_fr02_healthcheck.py::test_fr02_detect_flat_channel`
   - `tests/test_fr02_healthcheck.py::test_fr02_detect_noisy_channel`
   - `tests/test_fr02_healthcheck.py::test_fr02_no_events_summary`
-- **状态**：未验证。
+  - `tests/test_fr02_healthcheck.py::test_fr02_mhc03_unavailable_when_fewer_than_three_channels`（1/2 通道参数化）
+  - `tests/test_fr02_healthcheck.py::test_fr02_mhc03_unavailable_when_variances_equal`
+  - `tests/test_fr02_healthcheck.py::test_fr02_epoched_summary_uncomputed_fields_none`
+- **状态**：**已验证**（2026-11-27，12 项通过）。M-HC-03 在通道数 < 3 或方差全相等时返回 None 并标 unavailable。
 
 ### FR-03 预处理
 
@@ -81,7 +85,11 @@
   - `tests/test_fr03_preprocess.py::test_fr03_skip_epoch_when_no_events`
   - `tests/test_fr03_preprocess.py::test_fr03_skip_epoch_when_already_epoched`
   - `tests/test_fr03_preprocess.py::test_fr03_invalid_param_rejected`
-- **状态**：未验证。ICA 成分分类默认 **ICLabel**，电极位置缺失或通道太少退回规则法（OI-02 已裁决，用户 2026-11-26）；ICLabel 默认路径在阶段 1 落地，FR-12 的并列对比留阶段 5。
+  - `tests/test_fr03_preprocess.py::test_fr03_all_channels_bad_degrades_without_crash`
+  - `tests/test_fr03_preprocess.py::test_fr03_single_flat_channel_degrades_without_crash`
+  - `tests/test_fr03_preprocess.py::test_fr03_independent_noise_all_low_correlation_degrades`
+  - `tests/test_fr03_preprocess.py::test_fr03_real_epoched_set_analysis_still_runs`
+- **状态**：**已验证**（2026-11-27，35 项通过；含全通道判坏降级与已分段输入路径）。ICA 成分分类默认 **ICLabel**，电极位置缺失或通道太少退回规则法（OI-02 已裁决，用户 2026-11-26）；ICLabel 默认路径在阶段 1 落地，FR-12 的并列对比留阶段 5。
 
 ### FR-04 频谱分析
 
@@ -100,7 +108,14 @@
   - `tests/test_fr04_spectrum.py::test_fr04_band_topomap`
   - `tests/test_fr04_spectrum.py::test_fr04_band_definitions_in_report`
   - `tests/test_fr04_spectrum.py::test_fr04_topomap_unavailable_without_montage`
-- **状态**：未验证。**频段定义已裁决**（OI-03，用户 2026-11-26）：delta 1–4 / theta 4–8 / alpha 8–12 / beta 12–30 / **gamma 30–40**，gamma 受低通截断须注明。谱参数化改用 **fooof 1.1.1 稳定版 + 适配器封装**（OI-08 已裁决）。**须支持 Raw 与 Epochs 两种输入**（OI-24）。
+  - `tests/test_fr04_spectrum.py::test_fr04_gamma_truncation_flagged`
+  - `tests/test_fr04_spectrum.py::test_fr04_supports_epochs_input`
+  - `tests/test_fr04_spectrum.py::test_fr04_aperiodic_fit_uses_adapter_backend`
+  - `tests/test_fr04_spectral_param.py::test_fr04_spectral_param_backend_is_fooof`
+  - `tests/test_fr04_spectral_param.py::test_fr04_spectral_param_adapter_fits_real_psd`
+  - `tests/test_fr04_spectral_param.py::test_fr04_spectral_param_adapter_reports_unavailable_on_flat_spectrum`
+  - `tests/test_fr04_spectral_param.py::test_fr04_spectral_param_adapter_rejects_empty_input`
+- **状态**：**已验证**（2026-11-27，频谱 8 项 + 适配器 4 项通过）。**频段定义已裁决**（OI-03，用户 2026-11-26）：delta 1–4 / theta 4–8 / alpha 8–12 / beta 12–30 / **gamma 30–40**，gamma 受低通截断须注明。谱参数化改用 **fooof 1.1.1 稳定版 + 适配器封装**（OI-08 已裁决）。**支持 Raw 与 Epochs 两种输入**（OI-24）。
 
 ### FR-05 ERP 分析
 
@@ -119,7 +134,11 @@
   - `tests/test_fr05_erp.py::test_fr05_peak_and_latency`
   - `tests/test_fr05_erp.py::test_fr05_disabled_when_no_events`
   - `tests/test_fr05_erp.py::test_fr05_refuse_when_trials_below_min`
-- **状态**：未验证。**待决**：P1 功能被 P0 的 FR-08 报告依赖，见 OI-04。
+  - `tests/test_fr05_erp.py::test_fr05_sme_matches_standard_error_definition`
+  - `tests/test_fr05_erp.py::test_fr05_split_half_needs_four_trials`
+  - `tests/test_fr05_erp.py::test_fr05_split_half_is_uncentered_correlation`
+  - `tests/test_fr05_erp.py::test_fr05_metrics_present`
+- **状态**：**已验证**（2026-11-27，8 项通过）。P1 功能被 P0 的 FR-08 报告依赖，见 OI-04。
 
 ### FR-06 透明度开关
 
@@ -153,10 +172,15 @@
   - 不给单一黑箱总分（计划书 6.1 明确禁止）。
 - **测试名**：
   - `tests/test_fr07_metrics.py::test_fr07_metrics_cover_all_steps`
-  - `tests/test_fr07_metrics.py::test_fr07_rag_rating_and_thresholds`
+  - `tests/test_fr07_metrics.py::test_fr07_every_row_shows_value_threshold_rating`
+  - `tests/test_fr07_metrics.py::test_fr07_rag_rating_boundaries`
   - `tests/test_fr07_metrics.py::test_fr07_unavailable_metric_not_faked`
+  - `tests/test_fr07_metrics.py::test_fr07_informational_metrics_not_rated`
+  - `tests/test_fr07_metrics.py::test_fr07_thresholds_flagged_uncalibrated`
   - `tests/test_fr07_metrics.py::test_fr07_no_single_blackbox_score`
-- **状态**：未验证。全部阈值为**占位**。
+  - `tests/test_fr07_metrics.py::test_fr07_m_hc_01_comes_from_interpolation_caliber`
+  - `tests/test_fr07_metrics.py::test_fr07_coverage_on_physionet`
+- **状态**：**已验证**（2026-11-27，9 项通过）。除 reject 外全部阈值为**占位、未校准**（逐项标记见 03-validation §3）。
 
 ### FR-08 报告导出
 

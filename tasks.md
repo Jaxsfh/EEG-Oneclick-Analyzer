@@ -18,7 +18,7 @@
 - [x] `specs/01-requirements.md` — FR-01~13 / NFR-01~04，每条补输入、输出、边界、测试名、模块、阶段
 - [x] `specs/02-pipeline.md` — StepRecord schema、17 步步骤链、读取/体检/预处理/频谱/ERP、配置 schema
 - [x] `specs/03-validation.md` — 17 项质量指标（编号/口径/单位/三档占位阈值/不可用条件）、工具验证、校准流程
-- [x] `specs/04-interpretation.md` — 规则 schema、禁用词表、20 条规则、拒绝优先、逐规则测试要求
+- [x] `specs/04-interpretation.md` — 规则 schema、禁用词表、25 条规则、拒绝优先、逐规则测试要求
 - [x] `specs/05-ui-report.md` — 两个开关与两档模式、报告 8 章节与交叉校验、复现包 6 项内容
 - [x] `specs/06-deep-learning.md` — 模块 A/B、依赖实测事实、降级、6.4 对照验证
 - [x] `specs/traceability.md` — 五张映射表，无空行
@@ -127,7 +127,7 @@
 **前置条件**：阶段 2 指标齐全；OI-07（开关作用域）、OI-11（PDF）、OI-12（容差）裁决；建议 OI-14 把 FR-11 基本校验提前到本阶段。
 
 - [ ] FR-06 `src/ui/app.py`：Streamlit 界面、两个开关、初学者/专家两档
-- [ ] FR-09 `src/interpret/`：规则引擎 + 20 条规则 + 禁用词扫描 + 拒绝优先
+- [ ] FR-09 `src/interpret/`：规则引擎 + 25 条规则 + 禁用词扫描 + 拒绝优先
 - [ ] FR-09 逐规则单元测试（`tests/test_fr09_rules.py`）
 - [ ] FR-08 `src/export/report.py` + Jinja2 模板：8 章节、数值交叉校验、失败即报错
 - [ ] FR-08 PDF 路径（按 OI-11 裁决结果）

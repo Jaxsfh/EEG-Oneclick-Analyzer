@@ -91,7 +91,7 @@ specs/                  规范文档集（唯一事实来源）
   01-requirements.md    FR-01~13 / NFR-01~04，含输入输出边界与测试名
   02-pipeline.md        StepRecord、17 步步骤链、读取/体检/预处理/频谱/ERP
   03-validation.md      17 项质量指标、工具验证、阈值校准流程
-  04-interpretation.md  规则 schema、禁用词、20 条解读规则
+  04-interpretation.md  规则 schema、禁用词、25 条解读规则
   05-ui-report.md       界面开关、报告 8 章节、复现包
   06-deep-learning.md   ICLabel 与去噪增强模块
   traceability.md       追溯矩阵（需求→规范→测试→模块，无空行）
