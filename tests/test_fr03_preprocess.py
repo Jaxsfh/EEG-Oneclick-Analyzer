@@ -108,6 +108,23 @@ def test_fr03_interpolate_degraded_without_montage(eeglab_raw, default_config):
     assert "电极位置缺失" in record.reason
 
 
+def test_fr03_expert_mode_z_threshold_effective(eeglab_raw, default_config):
+    """审查 01 M9：z 阈值统一来自 healthcheck；改阈值后 S05 结果确实变化。"""
+    raw, meta = eeglab_raw
+    assert "z_threshold" not in default_config["preprocess"]["bads"]
+
+    _, strict_record, strict_bads = run_detect(raw, load_config(), order=5)
+    loose = load_config()
+    loose["healthcheck"]["noisy_z_threshold"] = 1e9
+    _, loose_record, loose_bads = run_detect(raw, loose, order=5)
+
+    assert strict_record.params["z_threshold"] == default_config["healthcheck"]["noisy_z_threshold"]
+    assert strict_record.params["z_threshold_source"] == "healthcheck.noisy_z_threshold"
+    assert loose_record.params["z_threshold"] == 1e9
+    assert strict_bads != loose_bads
+    assert set(loose_bads) < set(strict_bads)
+
+
 def test_fr03_rereference_average(eeglab_raw, default_config):
     raw, meta = eeglab_raw
     working, record = run_rereference(raw, default_config, order=7)

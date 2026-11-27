@@ -1,6 +1,6 @@
 # 02 预处理与分析流水线规范
 
-版本 v2.5 ｜ 日期 2026-11-27 ｜ 来源：计划书 v0.2 第 5 节 ｜ 覆盖：FR-01, FR-02, FR-03, FR-04, FR-05, FR-11, NFR-03, NFR-04
+版本 v2.6 ｜ 日期 2026-11-27 ｜ 来源：计划书 v0.2 第 5 节 ｜ 覆盖：FR-01, FR-02, FR-03, FR-04, FR-05, FR-11, NFR-03, NFR-04
 
 **除明确注明已校准者外，数值参数均为占位值，未经测试数据校准。** 机器可读实例见 `config/default.yaml`，两者必须一致；改参数先改本文件再改 YAML 再改代码。逐项校准状态见 03-validation.md 第 3 节登记表。
 
@@ -132,7 +132,7 @@ S01_read → S02_healthcheck → S03_notch → S04_bandpass → S05_bads_detect
 
 - **口径命名（OI-25 已裁决）**：S05 在**滤波后**数据上判定，产出字段 `bads_for_interpolation`。**只有这个口径进入评级**（M-HC-01）。与体检的「原始数据初筛」并存，二者可能不同，报告须分别标明。
 
-- 检测：复用体检的平坦判据 + 方差 z 分数 + 与邻近通道相关性（占位阈值 `bads.corr_threshold=0.2`）。
+- **检测**：复用体检的平坦判据 + 方差 z 分数 + 与邻近通道相关性（占位阈值 `bads.corr_threshold=0.2`）。方差 z 阈值**统一来自 `healthcheck.noisy_z_threshold`**，`preprocess.bads` 不再保留独立 z 阈值（审查 01 M9）；S05 步骤参数记录 `z_threshold` 与 `z_threshold_source`，保证展示与实际执行一致。
 - 插值：`preprocess.bads.interpolate=true`，球面样条插值，需电极位置。
 - **降级**：电极位置缺失 → 不插值，仅标记坏道并在后续步骤排除；`status=degraded` + 原因。
 - 邻近通道数 < `bads.min_neighbors`（占位 3）→ 该通道不插值，标记并说明。
@@ -316,3 +316,4 @@ S01_read → S02_healthcheck → S03_notch → S04_bandpass → S05_bads_detect
 | 2026-11-27 | v2.3 | 审查 01 M6：§4 fooof 示例值改为持久化复算值（r²=0.9850 / error=0.0668 / exponent=1.651，证据 `calibration_stage1.json#fooof_example`）；§8.1 耗时更新为 2026-11-27 复跑值；§8.2 reject 依据补 `epoch_ptp_uv` 逐分位数与保留计数指针 | 审查 01 M6 指出引用数值无持久化证据；`scripts/calibrate_defaults.py` 现输出 `epoch_ptp_uv` 与 `fooof_example` 并已重跑 | §4、§8.1、§8.2；其余指标数值未变，仅耗时与证据指针更新 |
 | 2026-11-27 | v2.4 | 审查 01 M14：删除头部「所有数值均为占位」全称声明，改为「除注明已校准者外」；删除 reject 的「临时值 / 单记录校准」标签，统一为「已校准：6 被试」；§8.2 校准说明改为 6 被试样本并保留泛化性限制 | 与 S2 更正后的样本描述一致；逐项校准状态登记在 03-validation.md 第 3 节并由测试守卫 | 头部、3.6、8.2；无参数值变更 |
 | 2026-11-27 | v2.5 | 审查 01 M8：§2 有效时长口径写明「滑窗内平坦通道占比 < `healthcheck.flat_majority_fraction`（占位 0.5）的时间累计」，0.5 移入 config | 审查 01 M8 指出 0.5 为硬编码魔法数字且规范口径与代码不一致 | §2、M-HC-04；口径参数变为可配置 |
+| 2026-11-27 | v2.6 | 审查 01 M9：§3.3 明确 z 阈值统一来自 `healthcheck.noisy_z_threshold`，删除冗余 `preprocess.bads.z_threshold`；S05 参数记录 `z_threshold_source` | 审查 01 M9 指出该键是死参数，专家模式改它不生效且步骤记录与实际不符 | §3.3、config；新增专家模式阈值生效测试 |

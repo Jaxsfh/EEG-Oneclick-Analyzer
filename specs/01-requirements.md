@@ -90,7 +90,8 @@
   - `tests/test_fr03_preprocess.py::test_fr03_single_flat_channel_degrades_without_crash`
   - `tests/test_fr03_preprocess.py::test_fr03_independent_noise_all_low_correlation_degrades`
   - `tests/test_fr03_preprocess.py::test_fr03_real_epoched_set_analysis_still_runs`
-- **状态**：**已验证**（2026-11-27，35 项通过；含全通道判坏降级与已分段输入路径）。ICA 成分分类默认 **ICLabel**，电极位置缺失或通道太少退回规则法（OI-02 已裁决，用户 2026-11-26）；ICLabel 默认路径在阶段 1 落地，FR-12 的并列对比留阶段 5。
+  - `tests/test_fr03_preprocess.py::test_fr03_expert_mode_z_threshold_effective`
+- **状态**：**已验证**（2026-11-27，36 项通过；含全通道判坏降级与已分段输入路径）。ICA 成分分类默认 **ICLabel**，电极位置缺失或通道太少退回规则法（OI-02 已裁决，用户 2026-11-26）；ICLabel 默认路径在阶段 1 落地，FR-12 的并列对比留阶段 5。
 
 ### FR-04 频谱分析
 

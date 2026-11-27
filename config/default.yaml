@@ -30,8 +30,7 @@ preprocess:
     method: "fir"
     fir_design: "firwin"
   bads:
-    z_threshold: 3.0      # 占位，未校准
-    corr_threshold: 0.2   # 占位，未校准
+    corr_threshold: 0.2   # 占位，未校准；z 阈值统一用 healthcheck.noisy_z_threshold（审查 01 M9）
     interpolate: true
     min_neighbors: 3      # 占位，未校准
     n_neighbors_for_metric: 4  # 占位，未校准（M-BAD-01 口径）

@@ -64,7 +64,8 @@ def run_detect(
             name="坏道检测",
             requirement="FR-03",
             params={
-                "z_threshold": get(config, "preprocess.bads.z_threshold"),
+                "z_threshold": get(config, "healthcheck.noisy_z_threshold"),
+                "z_threshold_source": "healthcheck.noisy_z_threshold",
                 "corr_threshold": corr_threshold,
                 "flat_std_uv": get(config, "healthcheck.flat_std_uv"),
             },
