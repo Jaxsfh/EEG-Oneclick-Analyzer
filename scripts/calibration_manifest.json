@@ -1,15 +1,39 @@
 {
   "files": {
+    "data/raw/eeglab_sample/eeglab_data.fdt": {
+      "note": "EEGLAB 示例，多被试校准输入之一；companion .fdt 为 .set 的数据文件",
+      "run": null,
+      "sha256": "3ec388b9a080c723c00cd380403d64cc754929d828375bbd53bd83b468136759",
+      "sha256_verified_at": "2026-11-27T05:48:45Z",
+      "size_bytes": 3904512,
+      "source": "scripts/test_data_manifest.json",
+      "subject": "eeglab_sample"
+    },
+    "data/raw/eeglab_sample/eeglab_data.set": {
+      "note": "EEGLAB 示例，多被试校准输入之一",
+      "run": null,
+      "sha256": "27594dc378685d25d5f5f762f4f8332e7a3d988b6d5d41832bb2252d93988718",
+      "sha256_verified_at": "2026-11-27T05:48:45Z",
+      "size_bytes": 352624,
+      "source": "scripts/test_data_manifest.json",
+      "subject": "eeglab_sample"
+    },
     "data/raw/physionet_eegmmidb/S001R01.edf": {
       "local_path": "data/raw/physionet_eegmmidb/S001R01.edf",
+      "run": "R01",
       "sha256": "4743b736131a7e147c150e8b37711029b6cda5e356c4b3e8261a03cdcaaf8b0c",
+      "sha256_verified_at": "2026-11-27T05:48:45Z",
       "size_bytes": 1275936,
+      "subject": "S001",
       "url": "https://physionet.org/files/eegmmidb/1.0.0/S001/S001R01.edf"
     },
     "data/raw/physionet_eegmmidb/S001R04.edf": {
       "local_path": "data/raw/physionet_eegmmidb/S001R04.edf",
+      "run": "R04",
       "sha256": "3d161f88e1c00632585287d2ce584c2bc0f08862438eb255ea8723e00fac693d",
+      "sha256_verified_at": "2026-11-27T05:48:45Z",
       "size_bytes": 2596896,
+      "subject": "S001",
       "url": "https://physionet.org/files/eegmmidb/1.0.0/S001/S001R04.edf"
     },
     "data/raw/physionet_eegmmidb/S002R01.edf": {
@@ -17,6 +41,7 @@
       "local_path": "data/raw/physionet_eegmmidb/S002R01.edf",
       "run": "R01",
       "sha256": "d542689b31c977838f20b1a2062865b98ecf10a7e9702f56f101000d47f2ec68",
+      "sha256_verified_at": "2026-11-27T05:48:45Z",
       "size_bytes": 1275936,
       "subject": "S002",
       "url": "https://physionet.org/files/eegmmidb/1.0.0/S002/S002R01.edf"
@@ -26,9 +51,88 @@
       "local_path": "data/raw/physionet_eegmmidb/S002R04.edf",
       "run": "R04",
       "sha256": "fcd37831378c411d50c223d97ffbc00949be2271d093f1d8e56bbe7c02bd1539",
+      "sha256_verified_at": "2026-11-27T05:48:45Z",
       "size_bytes": 2555616,
       "subject": "S002",
       "url": "https://physionet.org/files/eegmmidb/1.0.0/S002/S002R04.edf"
+    },
+    "data/raw/physionet_eegmmidb/S003R01.edf": {
+      "local_path": "data/raw/physionet_eegmmidb/S003R01.edf",
+      "run": "R01",
+      "sha256": "2af68afa8d4f158a7ae7f3903b66f0947925880639b7a8b5b6bb13b0c6c50f96",
+      "sha256_verified_at": "2026-11-27T05:48:45Z",
+      "size_bytes": 1275936,
+      "subject": "S003",
+      "url": "https://physionet.org/files/eegmmidb/1.0.0/S003/S003R01.edf"
+    },
+    "data/raw/physionet_eegmmidb/S003R04.edf": {
+      "local_path": "data/raw/physionet_eegmmidb/S003R04.edf",
+      "run": "R04",
+      "sha256": "7d0732eea963488a53153835524e55c2b68220b0a0c7c5be99e535a9f5367e7f",
+      "sha256_verified_at": "2026-11-27T05:48:45Z",
+      "size_bytes": 2596896,
+      "subject": "S003",
+      "url": "https://physionet.org/files/eegmmidb/1.0.0/S003/S003R04.edf"
+    },
+    "data/raw/physionet_eegmmidb/S004R01.edf": {
+      "local_path": "data/raw/physionet_eegmmidb/S004R01.edf",
+      "run": "R01",
+      "sha256": "23e9645f492488d2376ac3a606d177043efc6e5fb00281c2d6648e4b06a6ce62",
+      "sha256_verified_at": "2026-11-27T05:48:45Z",
+      "size_bytes": 1275936,
+      "subject": "S004",
+      "url": "https://physionet.org/files/eegmmidb/1.0.0/S004/S004R01.edf"
+    },
+    "data/raw/physionet_eegmmidb/S004R04.edf": {
+      "local_path": "data/raw/physionet_eegmmidb/S004R04.edf",
+      "run": "R04",
+      "sha256": "c9ddf0294961f0b877192a2479802b9c6c88403682a17b5ad679fd6485aa6f59",
+      "sha256_verified_at": "2026-11-27T05:48:45Z",
+      "size_bytes": 2555616,
+      "subject": "S004",
+      "url": "https://physionet.org/files/eegmmidb/1.0.0/S004/S004R04.edf"
+    },
+    "data/raw/physionet_eegmmidb/S005R01.edf": {
+      "local_path": "data/raw/physionet_eegmmidb/S005R01.edf",
+      "run": "R01",
+      "sha256": "f84f58d7d96bce1700af8b2c9e333d66e4b2183e34b3ed5634840fff37845af0",
+      "sha256_verified_at": "2026-11-27T05:48:45Z",
+      "size_bytes": 1275936,
+      "subject": "S005",
+      "url": "https://physionet.org/files/eegmmidb/1.0.0/S005/S005R01.edf"
+    },
+    "data/raw/physionet_eegmmidb/S005R04.edf": {
+      "local_path": "data/raw/physionet_eegmmidb/S005R04.edf",
+      "run": "R04",
+      "sha256": "956d0857b17b040955fee9b2384f818f85bfb02248c387d9aa7930c42934ca0c",
+      "sha256_verified_at": "2026-11-27T05:48:45Z",
+      "size_bytes": 2555616,
+      "subject": "S005",
+      "url": "https://physionet.org/files/eegmmidb/1.0.0/S005/S005R04.edf"
+    },
+    "data/raw/physionet_eegmmidb/S006R01.edf": {
+      "local_path": "data/raw/physionet_eegmmidb/S006R01.edf",
+      "run": "R01",
+      "sha256": "bfe32b925fdd469c90ce6913f7409cf85e4492b40d36c77b83511592d6e4c647",
+      "sha256_verified_at": "2026-11-27T05:48:45Z",
+      "size_bytes": 1275936,
+      "subject": "S006",
+      "url": "https://physionet.org/files/eegmmidb/1.0.0/S006/S006R01.edf"
+    },
+    "data/raw/physionet_eegmmidb/S006R04.edf": {
+      "downloaded_at": "2026-11-27T05:43:27Z",
+      "local_path": "data/raw/physionet_eegmmidb/S006R04.edf",
+      "run": "R04",
+      "sha256": "4bd532bb728e1f2ed2afc0a5c162830a07465b6a4a58e105d1316c6ff1921f3b",
+      "sha256_verified_at": "2026-11-27T05:48:45Z",
+      "size_bytes": 2555616,
+      "subject": "S006",
+      "url": "https://physionet.org/files/eegmmidb/1.0.0/S006/S006R04.edf"
     }
+  },
+  "generated_at": "2026-11-27T05:48:45Z",
+  "notes": {
+    "S006R04": "2026-11-26 首次下载未完成（残留 1 MiB 的 .part）；2026-11-27 补下载成功（2,555,616 B），SHA256 已登记，mne 读取校验：160 Hz / 122.99 s / 64 通道 / 30 标注。",
+    "scope": "本清单覆盖 outputs/calibration_multisubject.json 的全部 13 个校准输入（12 PhysioNet + EEGLAB）。"
   }
 }
