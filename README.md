@@ -126,7 +126,7 @@ data/raw/               数据缓存（不入库）
 plan.md                 骨架落地后的实际技术决策与已验证事实
 tasks.md                阶段 0~5 任务清单
 requirements.in         直接依赖
-requirements.lock.txt   精确版本锁定（66 个包；另含本项目 editable 安装）
+requirements.lock.txt   精确版本锁定（94 个包；另含本项目 editable 安装）
 ```
 
 ## 5. 开发方式：规范驱动开发

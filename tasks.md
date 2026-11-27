@@ -31,7 +31,7 @@
 - [x] 配置管理 `src/core/config.py` + `config/default.yaml`（全部阈值标注占位未校准）
 - [x] 日志 `src/core/logging_setup.py`
 - [x] pytest 配置（`pyproject.toml`：testpaths / pythonpath / strict-markers / 三个 marker）
-- [x] 依赖锁定：`requirements.in` + `requirements.lock.txt`（阶段 0 时 63 包；阶段 2 增至 66 个锁定包，Python 3.12.16）
+- [x] 依赖锁定：`requirements.in` + `requirements.lock.txt`（阶段 0 时 63 包；阶段 2 增至 66；阶段 3 因 PDF 依赖增至 94 个锁定包，Python 3.12.16）
 - [x] `.gitignore`（数据、权重、venv、运行产物不入库）
 - [x] `plan.md`（骨架落地后的实际技术决策，不复制计划书第 5 节）
 - [x] `README.md`（含如何运行）
