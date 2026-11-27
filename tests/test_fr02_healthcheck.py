@@ -6,6 +6,7 @@ import mne
 import numpy as np
 import pytest
 
+from core.pipeline import run_pipeline
 from healthcheck.checks import detect_bad_channels, run
 from metrics.rating import build_table
 from reading.loader import eeg_names, load
@@ -141,3 +142,16 @@ def test_fr02_mhc03_unavailable_when_variances_equal(make_synthetic_raw, default
     )
     assert row["rating"] == "unavailable"
     assert "方差" in row["unavailable_reason"]
+
+
+def test_fr02_epoched_summary_uncomputed_fields_none(epoched_set, default_config):
+    """审查 01 M12：已分段输入未计算的体检字段用 None + 注明，不得填 0.0 或空列表。"""
+    result = run_pipeline(epoched_set, default_config)
+    summary = result.summary
+    assert summary["raw_screen_flat_channels"] is None
+    assert summary["raw_screen_noisy_channels"] is None
+    assert summary["max_variance_z"] is None
+    assert summary["uncomputed_note"] == "已分段输入未计算"
+    assert set(summary["uncomputed_fields"]) == {
+        "raw_screen_flat_channels", "raw_screen_noisy_channels", "max_variance_z",
+    }
