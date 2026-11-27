@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+
 import pytest
 
 from metrics.rating import METRIC_REGISTRY, RATINGS, build_table, rate_value
@@ -65,6 +67,28 @@ def test_fr07_rag_rating_boundaries():
     assert rate_value(0.40, lower) == "red"
     assert rate_value(None, higher) == "unavailable"
     assert rate_value(3, None) == "info"
+
+
+def test_fr07_rating_boundaries_for_every_metric(default_config):
+    """审查 01 M5：统一「绿 ≤ g、黄 ≤ y、红 > y」；逐指标校验 g / y 端点。"""
+    thresholds = default_config["metrics"]["thresholds"]
+    assert len(thresholds) == 15
+    for metric_id, spec in thresholds.items():
+        green, yellow = float(spec["green"]), float(spec["yellow"])
+        assert rate_value(green, spec) == "green", f"{metric_id} g={green}"
+        assert rate_value(yellow, spec) == "yellow", f"{metric_id} y={yellow}"
+        beyond = math.nextafter(
+            yellow, math.inf if spec["direction"] == "lower" else -math.inf
+        )
+        assert rate_value(beyond, spec) == "red", f"{metric_id} 超过 y 应为红"
+
+
+def test_fr07_m_hc_02_yellow_upper_bound_is_two(default_config):
+    spec = default_config["metrics"]["thresholds"]["M-HC-02"]
+    assert spec["yellow"] == 2
+    assert rate_value(0, spec) == "green"
+    assert rate_value(2, spec) == "yellow"
+    assert rate_value(3, spec) == "red"
 
 
 def test_fr07_informational_metrics_not_rated(eeglab_pipeline):

@@ -84,7 +84,7 @@ metrics:
   # 逐项校准标记：calibrated 字段；与 specs/03-validation.md 第 3 节登记表一致（测试守卫）
   thresholds:
     M-HC-01: {direction: lower, green: 0.10, yellow: 0.25, calibrated: false}
-    M-HC-02: {direction: lower, green: 0, yellow: 3, calibrated: false}
+    M-HC-02: {direction: lower, green: 0, yellow: 2, calibrated: false}   # 黄档上限 2（审查 01 M5 裁决）
     M-HC-03: {direction: lower, green: 3.0, yellow: 5.0, calibrated: false}
     M-HC-04: {direction: higher, green: 60, yellow: 30, calibrated: false}
     M-FIL-01: {direction: higher, green: 20, yellow: 10, calibrated: false}
