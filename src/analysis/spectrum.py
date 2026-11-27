@@ -139,8 +139,9 @@ def run(
             )
 
         fits = []
-        for index in range(psd_eeg.shape[0]):
-            fits.append(fit_aperiodic(freqs, psd_eeg[index], (freqs[0], freqs[-1]), config))
+        for index, name in enumerate(names):
+            fit = fit_aperiodic(freqs, psd_eeg[index], (freqs[0], freqs[-1]), config)
+            fits.append({**fit, "channel": name})
         available = [f for f in fits if f["available"]]
         r2_values = [f["r_squared"] for f in available]
         median_r2 = float(np.median(r2_values)) if r2_values else None
@@ -155,7 +156,7 @@ def run(
             if in_window:
                 best = max(in_window, key=lambda p: p["height"])
                 alpha_heights.append(best["height"])
-                alpha_peaks.append(best)
+                alpha_peaks.append({"channel": fit.get("channel"), **best})
         max_alpha_height = float(max(alpha_heights)) if alpha_heights else None
 
         figures: list[dict[str, str]] = []
@@ -174,6 +175,7 @@ def run(
         result = {
             "freqs": freqs.tolist(),
             "psd_shape": list(psd_eeg.shape),
+            "mean_psd": psd_eeg.mean(axis=0).tolist(),
             "ch_names": names,
             "bands": bands,
             "band_power_absolute_uv2": {

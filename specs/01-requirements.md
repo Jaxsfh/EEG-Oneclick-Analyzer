@@ -228,8 +228,12 @@
   - `tests/test_fr09_interpret.py::test_fr09_forbidden_words_absent`
   - `tests/test_fr09_interpret.py::test_fr09_numbers_only_from_step_record`
   - `tests/test_fr09_interpret.py::test_fr09_deterministic_output`
-  - `tests/test_fr09_rules.py::test_rule_erp_01`（逐规则测试，规则清单见 04-interpretation.md）
-- **状态**：未实现（阶段 3；规则表 25 条，逐规则测试见 04-interpretation §5）。
+  - `tests/test_fr09_interpret.py::test_fr09_erp_skipped_outputs_refusal`
+  - `tests/test_fr09_interpret.py::test_fr09_forbidden_check_is_strict`
+  - `tests/test_fr09_interpret.py::test_fr09_conditional_forbidden_semantics`
+  - `tests/test_fr09_interpret.py::test_fr09_engine_uses_copy_safe_config`
+  - `tests/test_fr09_rules.py` — 25 条规则各一（`test_rule_hc_01` … `test_rule_lim_07`，完整清单见 traceability.md）
+- **状态**：**已验证**（2026-11-27，34 项通过：框架 9 + 逐规则 25）。
 
 ### FR-10 复现包导出
 
