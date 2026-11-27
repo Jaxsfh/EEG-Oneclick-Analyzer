@@ -37,7 +37,7 @@
 ### 1.4 测试
 
 见 01-requirements.md FR-06 测试名。界面渲染测试用 Streamlit 的 AppTest 或直接测试渲染决策函数（纯函数），避免依赖浏览器。
-**状态**：**已实现**（2026-11-27）：`tests/test_fr06_transparency.py` 7 项通过；含 AppTest 上传→分析→概览/评级/步骤/日志端到端。
+**状态**：**已实现**（2026-11-27）：`tests/test_fr06_transparency.py` 8 项通过；含 AppTest 上传→分析与开关关闭不渲染。
 
 ---
 

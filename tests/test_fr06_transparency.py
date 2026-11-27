@@ -85,3 +85,20 @@ def test_fr06_streamlit_end_to_end(short_edf):
     assert "质量评级" in subheaders
     assert "每一步结果" in subheaders
     assert "执行步骤" in subheaders
+
+
+def test_fr06_streamlit_toggles_off_hide_sections(short_edf):
+    """UI 层验证：两个开关关闭后，步骤结果与执行日志都不渲染。"""
+    app = AppTest.from_file(str(APP), default_timeout=180)
+    app.run()
+    app.toggle[0].set_value(False)
+    app.toggle[1].set_value(False)
+    app.file_uploader[0].upload(Path(short_edf).name, Path(short_edf).read_bytes())
+    app.run()
+    app.button[0].click()
+    app.run()
+    assert not app.exception
+    subheaders = [item.value for item in app.subheader]
+    assert "质量评级" in subheaders
+    assert "每一步结果" not in subheaders
+    assert "执行步骤" not in subheaders
