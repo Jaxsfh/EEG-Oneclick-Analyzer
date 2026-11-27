@@ -1,6 +1,6 @@
 # 追溯矩阵
 
-版本 v3.2 ｜ 日期 2026-11-27 ｜ 要求来源：计划书 8.1 / 8.2 ｜ 规则：**矩阵不得留空行**，每行必须有规范、测试名、模块。
+版本 v3.3 ｜ 日期 2026-11-27 ｜ 要求来源：计划书 8.1 / 8.2 ｜ 规则：**矩阵不得留空行**，每行必须有规范、测试名、模块。
 
 **测试名登记规则**：状态含「已验证 / 部分已验证」的行，登记的 node ID 必须在 `pytest --collect-only` 中存在（测试 `test_nfr04_matrix_test_names_exist` 守卫）；状态为「未实现」的行，测试名为计划项，以「计划（阶段 N）」标注，不参与存在性校验。
 
@@ -34,7 +34,7 @@
 | NFR-01 性能 | 01-requirements.md#NFR-01 | `tests/test_nfr01_performance.py::test_nfr01_default_pipeline_runtime` | `src/core/`（步骤记录 duration_s）、全流程 | 4 | 未实现（上限 120 s 为占位，OI-16） |
 | NFR-02 可用性 | 01-requirements.md#NFR-02；05-ui-report.md 1.3 | `tests/test_nfr02_usability.py::test_nfr02_no_code_full_flow` | `src/ui/` | 3–4 | 未实现 |
 | NFR-03 可复现 | 01-requirements.md#NFR-03；05-ui-report.md 3.2 | `tests/test_fr03_preprocess.py::test_fr03_reproducible_two_runs`（阶段 1 已落地，比对哈希+指标+参数）<br>计划（阶段 4）：全流程复现测试（`tests/test_nfr03_reproducibility.py`） | `src/core/config.py`、`src/core/step_record.py`、`src/export/repro.py` | 1（已部分）–4 | **部分已验证**：阶段 1 步骤链两次运行完全一致；容差待决 OI-12 |
-| NFR-04 可维护 | 01-requirements.md#NFR-04；02-pipeline.md 第 0 节 | `tests/test_fr03_preprocess.py::test_fr03_steps_do_not_mutate_input`（阶段 1 已落地）<br>计划（阶段 4）：全步骤纯函数测试（`tests/test_nfr04_maintainability.py`） | 全部步骤模块 | 1（已部分）–4 | **部分已验证**：陷波/带通/重参考不修改输入；其余步骤待补 |
+| NFR-04 可维护 | 01-requirements.md#NFR-04；02-pipeline.md 第 0 节 | `tests/test_fr03_preprocess.py::test_fr03_steps_do_not_mutate_input`（阶段 1 已落地）<br>`tests/test_nfr04_docs_consistency.py::test_nfr04_matrix_test_names_exist`<br>`::test_nfr04_rule_count_matches_spec`<br>`::test_nfr04_config_calibration_flags_match_spec`（文档一致性）<br>计划（阶段 4）：全步骤纯函数测试（`tests/test_nfr04_maintainability.py`） | 全部步骤模块 | 1（已部分）–4 | **部分已验证**：陷波/带通/重参考不修改输入；文档一致性 3 项通过；其余步骤待补 |
 
 ## 3. 工具验证（计划书 6.2 / 6.4）
 
@@ -107,6 +107,15 @@
 | 真实已分段数据 | `eeglab_data_epochs_ica.set` 80 epochs / 32 ch / 128 Hz，sha256 8aa47f3d… | `scripts/add_local_eeglab_samples.py` |
 | 5 项指标低于占位阈值 | M-HC-03、M-ICA-05、M-PSD-02、M-ERP-01、M-ERP-02 —— **如实标红/黄，未降阈值** | 03-validation.md 3.1.3 |
 
+### 6.3 审查 01 修复后实测（2026-11-27）
+
+| 项 | 实测结果 | 证据 |
+| --- | --- | --- |
+| 全量测试 | **125 passed, 0 failed**（71.25 s，无额外环境变量） | `pytest -q` |
+| 批次 A（S1/S3/M1/M11/M12 + 8 项脆弱输入探针） | 122 passed | 提交 3b17c01…47a81c6 |
+| 批次 B（S2 补 S006R04 重跑） | 6 被试 13 文件、328 epochs；p90 194.2 µV；250 µV 保留 96.55% / 最差 89.66% | `outputs/calibration_multisubject.json` |
+| 文档一致性 | 矩阵测试名存在、规则数 25、config 逐项校准标记一致 | `tests/test_nfr04_docs_consistency.py` 3 项 |
+
 ## 7. 变更记录
 
 | 日期 | 版本 | 变更 | 原因 | 影响范围 |
@@ -118,3 +127,4 @@
 | 2026-11-26 | v3.0 | FR-04/05/07 改为已验证；V-01~V-04 与参考对照改为已验证并写入实测值（含 3 项未达标）；新增 6.2 阶段 2 实测记录（105 passed、6 被试校准、reject 复核、交叉验证） | 阶段 2 实现与验证完成，全部数值来自实际运行 | FR-04/05/07、工具验证 5 行；矩阵无空行 |
 | 2026-11-27 | v3.1 | 补审查 01 批次 A 新增的测试名与实测项数：FR-01 9 项、FR-02 12 项、FR-03 35 项、FR-11 14 项；全量测试 122 passed | 修复 S1/S3/M1/M11/M12 并固化 8 项脆弱输入探针，按总则维护矩阵 | FR-01/02/03/11 行；矩阵无空行 |
 | 2026-11-27 | v3.2 | 审查 01 M2/M3：以 `pytest --collect-only` 122 项为准同步——删除不存在的 `test_fr07_rag_rating_and_thresholds`，补齐 FR-03/04/05/07/参考对照/半合成完整性测试名；FR-04 改为已验证 12 项；FR-09 规则数 20→25 并改 `test_rule_lim_07`；NFR-03/04 的计划测试改为「计划（阶段 4）」标注；新增测试名登记规则 | 审查 01 M2 指出矩阵登记不存在测试、漏登新测试、FR-04 状态过期；M3 指出规则数三方不一致 | FR-03/04/05/07/09、NFR-03/04、工具验证表；矩阵无空行 |
+| 2026-11-27 | v3.3 | 审查 01 第 7 项：新增 `tests/test_nfr04_docs_consistency.py` 3 项（矩阵测试名存在性、规则数一致、config 校准标记一致），登记到 NFR-04 行；新增 6.3 修复后实测记录（125 passed） | 使文档漂移由测试拦截，而不是靠人工复查 | NFR-04 行、6.3、全量计数 |

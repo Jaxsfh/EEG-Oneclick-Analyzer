@@ -334,8 +334,8 @@
 - **可检验化**：每个处理步骤为纯函数（不修改输入对象、不依赖全局状态、不直接读写界面），可单独调用并断言输出；步骤记录由函数返回值携带。
 - **输入**：单步所需数据与参数。**输出**：新数据对象 + 步骤记录。
 - **边界情况**：不得在步骤函数内直接渲染界面或写报告；副作用（落盘图）集中在导出层。
-- **测试名**：计划（阶段 4）：`tests/test_nfr04_maintainability.py`；阶段 1 已落地 `tests/test_fr03_preprocess.py::test_fr03_steps_do_not_mutate_input`
-- **状态**：**部分已验证**（陷波/带通/重参考不修改输入；其余步骤待补）。
+- **测试名**：计划（阶段 4）：`tests/test_nfr04_maintainability.py`；已落地 `tests/test_fr03_preprocess.py::test_fr03_steps_do_not_mutate_input`；文档一致性 `tests/test_nfr04_docs_consistency.py::test_nfr04_matrix_test_names_exist`、`::test_nfr04_rule_count_matches_spec`、`::test_nfr04_config_calibration_flags_match_spec`
+- **状态**：**部分已验证**（陷波/带通/重参考不修改输入；文档一致性 3 项通过；其余步骤待补）。
 
 ---
 
