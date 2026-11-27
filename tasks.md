@@ -31,7 +31,7 @@
 - [x] 配置管理 `src/core/config.py` + `config/default.yaml`（全部阈值标注占位未校准）
 - [x] 日志 `src/core/logging_setup.py`
 - [x] pytest 配置（`pyproject.toml`：testpaths / pythonpath / strict-markers / 三个 marker）
-- [x] 依赖锁定：`requirements.in` + `requirements.lock.txt`（63 包，Python 3.12.16）
+- [x] 依赖锁定：`requirements.in` + `requirements.lock.txt`（阶段 0 时 63 包；阶段 2 增至 66 个锁定包，Python 3.12.16）
 - [x] `.gitignore`（数据、权重、venv、运行产物不入库）
 - [x] `plan.md`（骨架落地后的实际技术决策，不复制计划书第 5 节）
 - [x] `README.md`（含如何运行）
@@ -47,11 +47,11 @@
 
 ### 0.4 阶段 0 收尾
 
-- [x] 计划书矛盾/缺漏/不可行清单（`specs/open-issues.md`，22 项）
+- [x] 计划书矛盾/缺漏/不可行清单（`specs/open-issues.md`；初始 22 项，后续新增至 28 项）
 - [x] 调用 `stage-check` skill 做阶段验收 — 全量测试 11 passed；矩阵 48 行 0 空格；数据 `--verify-only` ALL OK
 - [x] 补记规范修改记录（01-requirements / 02-pipeline / 03-validation / traceability 升 v1.1，含日期、原因、影响）
-- [ ] 用户裁决待决项（**OI-02 阻塞阶段 1**；另建议 OI-01/03/04/06/08/12/17/22）
-- [ ] git 初始化与首次提交（工作区当前不是 git 仓库；总则要求小步提交带需求编号）
+- [x] 用户裁决待决项：OI-02/03/04/08/23/24/25/26 已裁决；OI-01/06/11/12/14/15/27 等待决，持续跟踪于 `specs/open-issues.md`
+- [x] git 初始化与首次提交（基线 fcbabe3；此后按需求/审查编号小步提交）
 
 ### 0.5 与 stage-check 技能阶段表的差异（已记录，以 specs/ 与 tasks.md 为准）
 
