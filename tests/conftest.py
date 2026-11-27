@@ -24,6 +24,44 @@ def default_config() -> dict:
     return load_config()
 
 
+@pytest.fixture
+def make_synthetic_raw():
+    """构造健壮性探针用的合成 EEG。
+
+    仅用于验证降级路径，**不是数据集**，不得用于任何指标或结论（总则）。
+    """
+
+    def _make(n_channels: int = 8, duration: float = 10.0, kind: str = "noise", seed: int = 42):
+        import mne
+        import numpy as np
+
+        names_8 = ["F3", "F4", "C3", "C4", "P3", "P4", "O1", "O2"]
+        names_16 = [
+            "Fp1", "Fp2", "F7", "F8", "F3", "F4", "C3", "C4",
+            "T7", "T8", "P3", "P4", "P7", "P8", "O1", "O2",
+        ]
+        names = (names_16 if n_channels > 8 else names_8)[:n_channels]
+        sfreq = 160.0
+        n_samples = int(sfreq * duration)
+        rng = np.random.default_rng(seed)
+        if kind == "flat":
+            data = np.zeros((n_channels, n_samples))
+        elif kind == "noise":
+            data = rng.standard_normal((n_channels, n_samples)) * 5e-6
+        else:
+            raise ValueError(f"未知的探针信号类型：{kind}")
+        info = mne.create_info(names, sfreq, "eeg")
+        raw = mne.io.RawArray(data, info, verbose="ERROR")
+        raw.set_montage(
+            mne.channels.make_standard_montage("standard_1020"),
+            on_missing="ignore",
+            verbose="ERROR",
+        )
+        return raw
+
+    return _make
+
+
 def _require(path: Path) -> Path:
     if not path.exists():
         pytest.skip(f"测试数据缺失：{path}。先运行 scripts/fetch_test_data.py")

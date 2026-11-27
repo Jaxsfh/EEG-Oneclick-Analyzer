@@ -58,7 +58,19 @@ def run_fit(
         seed = int(get(config, "meta.seed"))
         max_iter = int(get(config, "preprocess.ica.max_iter"))
         fit_highpass = float(get(config, "preprocess.ica.fit_highpass_hz"))
-        n_components = min(n_components, n_eeg - len(working.info["bads"]))
+        usable = len(mne.pick_types(working.info, eeg=True, exclude="bads"))
+        if usable < 1:
+            record = StepRecord(
+                step_id="S08_ica_fit", order=order, name="ICA 拟合", requirement="FR-03",
+                params={"n_eeg_channels": n_eeg, "n_usable_channels": usable},
+                status="skipped",
+                reason="全部 EEG 通道为坏道，无可用通道，跳过 ICA。",
+                duration_s=timer.elapsed, input_hash=fingerprint(raw),
+                output_hash=fingerprint(working), software=software_versions(),
+            )
+            record.duration_s = timer.elapsed
+            return working, None, record
+        n_components = min(n_components, usable)
         fit_params = {"extended": True} if method == "infomax" else {}
         ica = mne.preprocessing.ICA(
             n_components=n_components, method=method, random_state=seed,

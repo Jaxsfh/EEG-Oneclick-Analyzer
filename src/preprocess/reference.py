@@ -10,6 +10,7 @@ import mne
 from core.config import get
 from core.figures import save_comparison
 from core.step_record import StepRecord, Timer, fingerprint, software_versions
+from reading.loader import eeg_names
 
 
 def run_rereference(
@@ -26,6 +27,28 @@ def run_rereference(
             raise ValueError(
                 f"不支持的重参考方式「{method}」。当前规范只定义 average（计划书 5.3）。"
             )
+        usable = [ch for ch in eeg_names(raw) if ch not in excluded]
+        if not usable:
+            record = StepRecord(
+                step_id="S07_rereference", order=order, name="重参考",
+                requirement="FR-03",
+                params={"method": method, "excluded_bads": excluded},
+                status="degraded",
+                reason=(
+                    f"全部 {len(eeg_names(raw))} 个 EEG 通道被标记为坏道，"
+                    "无可用通道做平均参考；跳过重参考。"
+                ),
+                metrics_before={"n_excluded_bads": len(excluded)},
+                metrics_after={
+                    "reference": None,
+                    "n_excluded_bads": len(excluded),
+                    "skipped_reason": "no_usable_eeg_channels",
+                },
+                duration_s=timer.elapsed, input_hash=fingerprint(raw),
+                output_hash=fingerprint(working), software=software_versions(),
+            )
+            record.duration_s = timer.elapsed
+            return working, record
         working.set_eeg_reference(
             "average", projection=False, verbose="ERROR"
         )

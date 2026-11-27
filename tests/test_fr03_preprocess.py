@@ -11,6 +11,7 @@ import mne
 import numpy as np
 import pytest
 
+from analysis.spectrum import run as run_spectrum
 from core.config import load_config
 from core.pipeline import run_pipeline
 from core.step_record import VALID_STATUS
@@ -113,6 +114,76 @@ def test_fr03_rereference_average(eeglab_raw, default_config):
     assert record.params["method"] == "average"
     eeg = working.get_data(picks=mne.pick_types(working.info, eeg=True, exclude=[]))
     assert float(np.abs(eeg.mean(axis=0)).mean()) < 1e-12
+
+
+def test_fr03_all_channels_bad_degrades_without_crash(make_synthetic_raw, default_config):
+    """审查 01 S1：全部通道被判坏道时 S05/S06/S07 降级、依赖步骤跳过，不抛异常。"""
+    raw = make_synthetic_raw(n_channels=8, kind="flat")
+    detected, detect_record, bads = run_detect(raw, default_config, order=5)
+    assert len(bads) == 8
+    assert detect_record.status == "degraded"
+    assert "无可用 EEG 通道" in detect_record.reason
+
+    _, interpolate_record = run_interpolate(detected, default_config, order=6, bads=bads)
+    assert interpolate_record.status == "degraded"
+    assert "无可用" in interpolate_record.reason
+
+    working, reference_record = run_rereference(detected, default_config, order=7)
+    assert reference_record.status == "degraded"
+    assert "跳过重参考" in reference_record.reason
+    assert np.array_equal(working.get_data(), detected.get_data())
+
+    _, ica, fit_record = run_fit(working, default_config, order=8)
+    assert fit_record.status == "skipped"
+    assert ica is None
+
+    _, spectrum_record = run_spectrum(working, default_config, order=12, meta={})
+    assert spectrum_record.status == "degraded"
+    assert spectrum_record.metrics_after["M-PSD-01"] is None
+
+
+def test_fr03_single_flat_channel_degrades_without_crash(make_synthetic_raw, default_config):
+    """审查 01 S1：单通道平坦同样走降级，不触发 MNE 空通道重参考异常。"""
+    raw = make_synthetic_raw(n_channels=1, kind="flat")
+    detected, detect_record, bads = run_detect(raw, default_config, order=5)
+    assert bads == ["F3"]
+    assert detect_record.status == "degraded"
+
+    _, interpolate_record = run_interpolate(detected, default_config, order=6, bads=bads)
+    assert interpolate_record.status == "degraded"
+
+    working, reference_record = run_rereference(detected, default_config, order=7)
+    assert reference_record.status == "degraded"
+    assert np.array_equal(working.get_data(), detected.get_data())
+
+    _, ica, fit_record = run_fit(working, default_config, order=8)
+    assert fit_record.status == "skipped"
+    assert ica is None
+
+    _, spectrum_record = run_spectrum(working, default_config, order=12, meta={})
+    assert spectrum_record.status == "degraded"
+
+
+def test_fr03_independent_noise_all_low_correlation_degrades(make_synthetic_raw, default_config):
+    """审查 01 S1：多通道独立噪声使邻域相关全低，全部通道判坏后仍可降级跑完。"""
+    raw = make_synthetic_raw(n_channels=8, kind="noise")
+    detected, detect_record, bads = run_detect(raw, default_config, order=5)
+    assert len(bads) == 8
+    assert set(detect_record.metrics_after["low_correlation_channels"]) == set(bads)
+    assert detect_record.status == "degraded"
+
+    _, interpolate_record = run_interpolate(detected, default_config, order=6, bads=bads)
+    assert interpolate_record.status == "degraded"
+
+    working, reference_record = run_rereference(detected, default_config, order=7)
+    assert reference_record.status == "degraded"
+
+    _, ica, fit_record = run_fit(working, default_config, order=8)
+    assert fit_record.status == "skipped"
+    assert ica is None
+
+    _, spectrum_record = run_spectrum(working, default_config, order=12, meta={})
+    assert spectrum_record.status == "degraded"
 
 
 def test_fr03_ica_artifact_removal(eeglab_pipeline):

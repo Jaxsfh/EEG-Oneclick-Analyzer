@@ -54,6 +54,8 @@ def run_detect(
                 if value is not None and value < corr_threshold:
                     low_corr.append(ch)
         bads = sorted(set(bads) | set(low_corr))
+        n_eeg = len(eeg_names(raw))
+        all_bad = n_eeg > 0 and len(bads) >= n_eeg
         working = raw.copy()
         working.info["bads"] = [ch for ch in bads if ch in working.ch_names]
         record = StepRecord(
@@ -66,18 +68,21 @@ def run_detect(
                 "corr_threshold": corr_threshold,
                 "flat_std_uv": get(config, "healthcheck.flat_std_uv"),
             },
-            status="ok",
+            status="degraded" if all_bad else "ok",
             reason=(
                 f"判定坏道 {len(bads)} 个：平坦 {len(detection['flat_channels'])}、"
                 f"高噪声 {len(detection['noisy_channels'])}、低邻域相关 {len(low_corr)}。"
+                + ("全部 EEG 通道被判为坏道，无可用 EEG 通道；后续依赖通道的步骤降级或跳过。"
+                   if all_bad else "")
             ),
             metrics_before={"M-HC-01": detection["bad_ratio"]},
             metrics_after={
                 "bads_kind": "用于插值的坏道",
                 "bads_for_interpolation": bads,
-                "M-HC-01": len(bads) / max(1, len(eeg_names(raw))),
+                "M-HC-01": len(bads) / max(1, n_eeg),
                 "n_bad": len(bads),
                 "low_correlation_channels": low_corr,
+                "all_channels_bad": all_bad,
             },
             duration_s=timer.elapsed,
             input_hash=fingerprint(raw),
@@ -101,10 +106,16 @@ def run_interpolate(
         min_neighbors = int(get(config, "preprocess.bads.min_neighbors"))
         interpolate_enabled = bool(get(config, "preprocess.bads.interpolate"))
         montage_available = working.get_montage() is not None
+        usable = [ch for ch in eeg_names(raw) if ch not in bads]
 
         if not bads:
             status, reason = "skipped", "未检出坏道，无需插值。"
             skipped: list[str] = []
+        elif not usable:
+            status, reason = "degraded", (
+                f"全部 {len(eeg_names(raw))} 个 EEG 通道均为坏道，无可用邻近通道，未执行插值。"
+            )
+            skipped = list(bads)
         elif not interpolate_enabled:
             status, reason = "disabled", "配置 preprocess.bads.interpolate=false，仅标记坏道不插值。"
             skipped = list(bads)

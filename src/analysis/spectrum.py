@@ -101,6 +101,24 @@ def run(
             )
             record.duration_s = timer.elapsed
             return {"available": False, "reason": "无保留 epoch"}, record
+        if len(mne.pick_types(data.info, eeg=True, exclude="bads")) == 0:
+            record = StepRecord(
+                step_id="S12_spectrum", order=order, name="频谱分析", requirement="FR-04",
+                params={"input_kind": "epochs" if isinstance(data, mne.BaseEpochs) else "raw"},
+                status="degraded",
+                reason=(
+                    "全部 EEG 通道被标记为坏道，无可用通道计算 PSD 与频段功率；"
+                    "M-PSD-01/02 标为不可用。"
+                ),
+                metrics_after={
+                    "M-PSD-01": None, "M-PSD-02": None, "n_fit_available": 0,
+                    "truncated_bands": [], "topomap_available": False,
+                },
+                duration_s=timer.elapsed, input_hash=fingerprint(data),
+                output_hash=fingerprint(data), software=software_versions(),
+            )
+            record.duration_s = timer.elapsed
+            return {"available": False, "reason": "无可用 EEG 通道"}, record
         freqs, psd = _psd(data, config)
         names = eeg_names(data)
         psd_eeg = psd
