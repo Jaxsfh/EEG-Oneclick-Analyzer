@@ -4,12 +4,24 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import mne
 import pytest
 from streamlit.testing.v1 import AppTest
 
 from core.config import load_config
+from core.figures import comparison_display, select_channel_indices
 from core.pipeline import run_pipeline
-from ui.view import apply_param_overrides, build_param_controls, build_view
+from reading.loader import InputError
+from ui.view import (
+    apply_param_overrides,
+    build_param_controls,
+    build_view,
+    erp_condition_rows,
+    erp_peak_rows,
+    select_upload_entry,
+    spectrum_channel_rows,
+    spectrum_fit_rows,
+)
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 APP = PROJECT_ROOT / "src" / "ui" / "app.py"
@@ -107,6 +119,7 @@ EXPERT_OVERRIDES = {
     "preprocess.epoch.tmax": 0.7,
     "preprocess.epoch.baseline": [-0.1, 0.0],
     "preprocess.epoch.reject_peak_to_peak_uv": 200.0,
+    "preprocess.epoch.event_repeated": "drop",
     "spectrum.fmin": 2.0,
     "spectrum.fmax": 35.0,
     "spectrum.window_s": 3.0,
@@ -155,6 +168,7 @@ def test_fr06_expert_controls_cover_all_steps(short_edf, default_config):
     assert result.record("S11_epoch").params["tmax"] == 0.7
     assert result.record("S11_epoch").params["baseline"] == [-0.1, 0.0]
     assert result.record("S11_epoch").params["reject_peak_to_peak_uv"] == 200.0
+    assert result.record("S11_epoch").params["event_repeated"] == "drop"
     assert result.record("S12_spectrum").params["fmin"] == 2.0
     assert result.record("S12_spectrum").params["fmax"] == 35.0
     assert result.record("S12_spectrum").params["window_s"] == 3.0
@@ -214,6 +228,147 @@ def test_fr06_streamlit_end_to_end(short_edf):
     assert {"下载 HTML 报告", "下载 PDF 报告", "下载复现包"} <= labels
     assert app.progress and app.progress[-1].value == 100
     assert app.status
+
+
+def test_fr06_all_flat_streamlit_exports(make_synthetic_raw, tmp_path):
+    """审查 03 S1：全平坦输入在 UI 中不得产生未处理异常，三类下载按钮须渲染。"""
+    raw = make_synthetic_raw(n_channels=8, kind="flat")
+    path = tmp_path / "flat_ui.edf"
+    mne.export.export_raw(path, raw, fmt="edf", overwrite=True, verbose="ERROR")
+
+    app = AppTest.from_file(str(APP), default_timeout=240)
+    app.run()
+    app.file_uploader[0].upload(path.name, path.read_bytes())
+    app.run()
+    next(button for button in app.button if button.label == "一键分析").click()
+    app.run()
+
+    assert not app.exception
+    labels = {button.label for button in app.download_button}
+    assert {"下载 HTML 报告", "下载 PDF 报告", "下载复现包"} <= labels
+
+
+def test_fr06_readable_overview_and_metric_tables(ui_pipeline):
+    """审查 03 L6：界面表格复用中文标签、中文评级与中文阈值。"""
+    from export.report import metric_table_rows, summary_rows
+
+    summary = summary_rows(ui_pipeline.summary)
+    assert summary
+    assert all(not str(row["项目"]).startswith("raw_screen_") for row in summary)
+    metrics = metric_table_rows(ui_pipeline.analysis["metrics"]["table"])
+    assert metrics
+    for row in metrics:
+        assert "{" not in row["阈值"] and "direction" not in row["阈值"]
+        assert row["评级"] in {"绿", "黄", "红", "信息项", "不可用"}
+
+
+def test_fr06_streamlit_toolbar_config():
+    config = (PROJECT_ROOT / ".streamlit" / "config.toml").read_text(encoding="utf-8")
+    assert 'toolbarMode = "minimal"' in config
+    app_source = APP.read_text(encoding="utf-8")
+    assert 'stAppDeployButton' in app_source
+    assert 'layout="wide"' in app_source
+
+
+def test_fr06_upload_entry_selection_and_companion_messages(tmp_path):
+    vhdr = tmp_path / "sample.vhdr"
+    eeg = tmp_path / "sample.eeg"
+    vmrk = tmp_path / "sample.vmrk"
+    vhdr.write_text("header", encoding="utf-8")
+    eeg.write_bytes(b"data")
+    vmrk.write_text("markers", encoding="utf-8")
+    assert select_upload_entry([eeg, vmrk, vhdr]) == vhdr
+    with pytest.raises(InputError):
+        select_upload_entry([eeg])
+    with pytest.raises(InputError):
+        select_upload_entry([tmp_path / "lonely.fdt"])
+    with pytest.raises(InputError):
+        select_upload_entry([tmp_path / "lonely.vmrk"])
+    missing_eeg = tmp_path / "missing.vhdr"
+    missing_eeg.write_text("header", encoding="utf-8")
+    with pytest.raises(InputError) as excinfo:
+        select_upload_entry([missing_eeg])
+    assert "eeg" in str(excinfo.value)
+    with pytest.raises(InputError):
+        select_upload_entry([tmp_path / "a.edf", tmp_path / "b.set"])
+
+
+def test_fr06_multichannel_comparison_annotation():
+    indices = select_channel_indices(62, 6)
+    assert len(indices) == 6
+    assert indices[0] == 0 and indices[-1] == 61
+    assert indices != list(range(6))
+    title = comparison_display("S04_bandpass", 62, 6, 0.0, 10.0)
+    assert "示意展示 6 / 62 通道" in title
+    assert "全部 62 通道均已处理" in title
+    assert "0.0–10.0 s" in title
+
+
+def test_fr06_full_spectrum_and_erp_rows_are_not_truncated(ui_pipeline, default_config):
+    spectrum = ui_pipeline.analysis["spectrum"]
+    names = spectrum["ch_names"]
+    assert len(spectrum_channel_rows(spectrum, relative=False)) == len(names)
+    assert len(spectrum_channel_rows(spectrum, relative=True)) == len(names)
+    assert len(spectrum_fit_rows(spectrum)) == len(spectrum["aperiodic_fit"])
+    assert any("offset" in row for row in spectrum_fit_rows(spectrum))
+
+    erp = ui_pipeline.analysis["erp"]
+    assert len(erp_condition_rows(erp, default_config)) == len(erp["conditions"])
+    expected_peaks = sum(
+        len(record["peaks"]) for record in erp["per_condition"].values()
+    )
+    rows = erp_peak_rows(erp, default_config)
+    assert len(rows) == expected_peaks
+    assert expected_peaks > 5
+    assert any("信度不足，仅供参考" in row["备注"] for row in rows)
+
+
+def test_fr06_streamlit_full_data_tables_render(short_edf):
+    """全量标签页：逐通道频谱、全部 ERP 峰值、规则与局限性均有表格。"""
+    app = AppTest.from_file(str(APP), default_timeout=240)
+    app.run()
+    app.file_uploader[0].upload(Path(short_edf).name, Path(short_edf).read_bytes())
+    app.run()
+    next(button for button in app.button if button.label == "一键分析").click()
+    app.run()
+    assert not app.exception
+    frames = [frame.value for frame in app.dataframe]
+    assert len(frames) >= 40
+    assert any(
+        any("delta 绝对功率" in str(column) for column in frame.columns)
+        for frame in frames
+    )
+    assert any(
+        any("delta 相对功率" in str(column) for column in frame.columns)
+        for frame in frames
+    )
+    assert any("offset" in [str(column) for column in frame.columns] for frame in frames)
+    assert any(
+        "幅度 (µV)" in list(frame.columns) and "条件" in list(frame.columns)
+        for frame in frames
+    )
+    assert any("规则编号" in list(frame.columns) for frame in frames)
+    assert any("局限性说明" in list(frame.columns) for frame in frames)
+    assert len([
+        button for button in app.download_button
+        if button.label == "下载高清 PNG"
+    ]) >= 10
+    assert any(
+        checkbox.label == "启用交互绘图"
+        for checkbox in app.checkbox
+    )
+    next(toggle for toggle in app.toggle if toggle.label == "展开全部表格行").set_value(True)
+    app.run()
+    assert not app.exception
+    assert len(app.dataframe) >= 40
+    next(
+        checkbox for checkbox in app.checkbox
+        if checkbox.label == "启用交互绘图"
+    ).set_value(True)
+    app.run()
+    assert not app.exception
+    assert any(number.label == "起点 (s)" for number in app.number_input)
+    assert any(number.label == "时长 (s)" for number in app.number_input)
 
 
 def test_fr06_streamlit_toggles_off_hide_sections(short_edf):

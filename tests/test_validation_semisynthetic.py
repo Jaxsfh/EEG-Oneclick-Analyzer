@@ -72,6 +72,11 @@ def test_validation_records_injection_truth(validation_report):
         assert key in truth
     assert truth["line_noise_hz"] == 50.0
     assert len(truth["bad_channels_truth"]) == 4
+    post_z = validation_report["post_ica_variance_z"]
+    assert post_z
+    assert "Oz" in post_z
+    assert validation_report["post_ica_oz_z"] == pytest.approx(post_z["Oz"])
+    assert validation_report["post_ica_max_variance_z"] is not None
 
 
 def test_validation_reports_false_positives_openly(validation_report):

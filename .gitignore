@@ -40,3 +40,11 @@ weights/
 .vscode/
 .DS_Store
 Thumbs.db
+
+# 审查留痕与试用包：仅本地保留，不纳入 Git
+审查01/
+审查02/
+审查02复核/
+审查03/
+docs/reviews/
+dist/

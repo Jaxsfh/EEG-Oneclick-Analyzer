@@ -1,6 +1,6 @@
 # 01 需求规格（FR / NFR）
 
-版本 v2.7 ｜ 日期 2026-11-27 ｜ 来源：计划书 v0.2 第 4 节 ｜ 状态：已定稿，含待决冲突标注
+版本 v2.15 ｜ 日期 2026-11-28 ｜ 来源：计划书 v0.2 第 4 节 ｜ 状态：已定稿，含待决冲突标注
 
 编号与优先级沿用计划书，不擅自改动。每条需求补充：输入、输出、边界情况、测试名、模块、阶段。
 标注含义：**占位** = 初始值待校准；**未验证** = 尚未实际运行验证；**待决** = 与计划书存在冲突，见 `specs/open-issues.md`，需用户裁决后才改规范。
@@ -11,15 +11,18 @@
 
 ## 1. 功能需求
 
-### FR-01 读取 EDF 与 SET 文件
+### FR-01 读取 EDF、BDF、SET、BrainVision、FIF、GDF、CNT 文件
 
 - **优先级**：P0 ｜ **阶段**：1 ｜ **模块**：`src/reading/` ｜ **规范细化**：02-pipeline.md 第 1 节
-- **验收标准（原文）**：PhysioNet EDF 和 EEGLAB 示例 SET 均可读取；不支持的格式给出明确提示。
-- **输入**：本地文件路径或上传字节流；扩展名 `.edf` / `.set`（SET 需同名 `.fdt` 伴随文件）。
+- **验收标准（原文）**：PhysioNet EDF 和 EEGLAB 示例 SET 均可读取；不支持的格式给出明确提示。**v1.0 前扩展为**：EDF/BDF/SET/BrainVision/FIF/GDF/CNT 均可读取，继续使用统一 Raw/Epochs 结构与 S01 记录。
+- **输入**：本地文件路径或上传字节流；扩展名 `.edf`、`.bdf`、`.set`（需同名 `.fdt`）、BrainVision `.vhdr`（需 `.eeg`，`.vmrk` 可选）、`.fif`（连续或已分段）、`.gdf`、`.cnt`。`.eeg` 为 BrainVision 数据文件，可自动切换同目录 `.vhdr`，单独无头文件时拒绝。
 - **输出**：统一的数据对象（MNE `Raw` 或 `Epochs`）+ 读取元信息（格式、通道数、采样率、时长、是否已分段、事件数、电极位置是否可用）。
 - **边界情况**：
-  - 不支持的扩展名（.bdf / .vhdr / .fif / .txt）→ 明确提示支持的格式，不抛未处理异常。
-  - `.set` 缺少 `.fdt` → 提示缺失伴随文件。
+  - 不支持的扩展名（如 `.txt` / `.bmp`）→ 明确提示支持的格式，不抛未处理异常。
+  - `.set` 缺少 `.fdt`、`.vhdr` 缺少 `.eeg`、孤立 `.fdt`/`.vmrk`/`.eeg` → 提示缺失或补传的伴随文件。
+  - BDF annotation 未解析出事件 → 检查 `Status`/`STIM` 刺激通道并用 `mne.find_events` 转为统一事件；不得静默丢失。
+  - `.fif` 自动区分 Raw 与 Epochs；`.gdf`/`.cnt` 读取异常统一为中文 `InputError`。
+  - 多个主文件同时上传 → 中文冲突提示，不猜测分析哪个。
   - EDF 含 annotation 通道 → 转为事件，不混入 EEG 通道。
   - SET 已是分段数据 → 标记 `is_epoched=True`，供 FR-03 跳过分段。
   - 电极位置缺失 → **先按 02-pipeline.md 1.2 做通道名规范化**（去尾点 + 大小写不敏感匹配 standard_1020）；规范化后仍缺失才标 `montage_available=False`，供 FR-03 / FR-04 / FR-12 降级。
@@ -36,9 +39,17 @@
   - `tests/test_fr01_io.py::test_fr01_montage_after_normalization`
   - `tests/test_fr01_io.py::test_fr01_eog_channels_identified`
   - `tests/test_fr01_io.py::test_fr01_edf_with_only_bad_acq_skip_annotation_reads_as_no_events`
+  - `tests/test_fr01_reading.py::test_fr01_extended_formats_full_flow`（BDF/BrainVision/FIF Raw/FIF Epochs 参数化）
+  - `tests/test_fr01_reading.py::test_fr01_nonterminal_eog_full_flow`
+  - `tests/test_fr01_reading.py::test_fr01_brainvision_eeg_auto_switch`
+  - `tests/test_fr01_reading.py::test_fr01_bdf_status_channel_events`
+  - `tests/test_fr01_reading.py::test_fr01_brainvision_companions_in_manifest`
+  - `tests/test_fr01_reading.py::test_fr01_corrupt_bdf_readable_error`
+  - `tests/test_fr01_reading.py::test_fr01_gdf_cnt_dispatch_pipeline`（GDF/CNT 读取分发与接线）
+  - `tests/test_fr01_reading.py::test_fr01_streamlit_brainvision_multiupload`
   - `tests/test_data_availability.py::test_fr01_dataset_available_and_readable`
   - `tests/test_data_availability.py::test_fr01_fetch_script_verify_only_does_not_write_manifest`
-- **状态**：**已验证**（2026-11-27，9 项 + 数据可用性 5 项通过）。数据源可达性见 `scripts/fetch_test_data.py`；`--verify-only` 为严格只读。
+- **状态**：**已验证**（2026-11-28，FR-01 文件测试 21 项 + 数据可用性 5 项通过；含 BDF/BrainVision/FIF 全流程、非末尾 EOG 64 通道全流程、BDF Status 事件回退、伴随文件 manifest 与 GDF/CNT 分发接线）。数据源可达性见 `scripts/fetch_test_data.py`；`--verify-only` 为严格只读。
 
 ### FR-02 数据体检
 
@@ -73,6 +84,9 @@
 - **输出**：处理后数据对象 + 每步一条「步骤记录」（schema 见 02-pipeline.md 第 0 节）。
 - **边界情况**：
   - 无事件 → 跳过分段，`status=skipped` 并写明原因。
+  - 同采样点重复事件 → 默认 `event_repeated="drop"`，保留首个、丢弃后续；S11 必须写 `n_repeated_events_dropped`、涉及标签与中文原因，`status=degraded`，不得静默丢弃。非法策略值抛 `ParamError`（02-pipeline §3.6）。
+  - 全部 epoch 被拒绝 → S11 `status=degraded`、`M-EPO-01=0.0`、完整 `M-EPO-02` 与非空拒绝原因图；S13 不得调用空 Epochs 的 `average()`（02-pipeline §3.6/§5）。
+  - 单条件无保留 epoch → S11 写 `empty_conditions`，S13 跳过该条件平均/绘图并写 `n_trials=0`，其他条件继续。
   - SET 已分段 → **整个预处理链 S03~S11 不执行**（OI-24 已裁决，用户 2026-11-26；见 02-pipeline.md 3.8）。只做读取、体检与分析；报告注明无法评价其预处理质量。阶段 2 的频谱与 ERP **须支持 Epochs 输入**。
   - 电极位置缺失 → 坏道插值降级为「不插值，仅标记」，ICA 成分分类走规则法（FR-12）。
   - 通道数不足以支撑 ICA → 跳过 ICA 并说明。
@@ -85,6 +99,10 @@
   - `tests/test_fr03_preprocess.py::test_fr03_rereference_average`
   - `tests/test_fr03_preprocess.py::test_fr03_ica_artifact_removal`
   - `tests/test_fr03_preprocess.py::test_fr03_epoching`
+  - `tests/test_fr03_preprocess.py::test_fr03_duplicate_event_samples_policy`（drop/merge 参数化）
+  - `tests/test_fr03_preprocess.py::test_fr03_invalid_event_repeated_policy`
+  - `tests/test_fr03_preprocess.py::test_fr03_all_epochs_rejected_s11_degraded_figure`
+  - `tests/test_fr03_preprocess.py::test_fr03_single_empty_condition_erp_skips_average`
   - `tests/test_fr03_preprocess.py::test_fr03_expert_mode_param_override`
   - `tests/test_fr03_preprocess.py::test_fr03_skip_epoch_when_no_events`
   - `tests/test_fr03_preprocess.py::test_fr03_skip_epoch_when_already_epoched`
@@ -98,7 +116,7 @@
   - `tests/test_fr03_preprocess.py::test_fr03_invalid_epoch_window_and_reject`
   - `tests/test_fr03_preprocess.py::test_fr03_invalid_ic_threshold`
   - `tests/test_fr03_preprocess.py::test_fr03_invalid_other_step_params`
-- **状态**：**已验证**（2026-11-27，40 项通过；含全通道判坏降级、已分段输入路径与 4 组非法参数 ParamError）。ICA 成分分类默认 **ICLabel**，电极位置缺失或通道太少退回规则法（OI-02 已裁决，用户 2026-11-26）；ICLabel 默认路径在阶段 1 落地，FR-12 的并列对比留阶段 5。
+- **状态**：**已验证**（2026-11-28，45 项通过；含全通道判坏降级、已分段输入路径、4 组非法参数 ParamError、同采样点重复事件 drop/merge 与空 Epochs/空条件降级）。ICA 成分分类默认 **ICLabel**，电极位置缺失或通道太少退回规则法（OI-02 已裁决，用户 2026-11-26）；ICLabel 默认路径在阶段 1 落地，FR-12 的并列对比留阶段 5。
 
 ### FR-04 频谱分析
 
@@ -108,10 +126,12 @@
 - **输出**：PSD（通道 × 频率）、五频段绝对/相对功率表、频段拓扑图、1/f 拟合结果与拟合优度、谱峰清单；对应步骤记录。
 - **边界情况**：
   - 电极位置缺失 → 拓扑图降级为「不可用」并说明，功率表仍输出。
+  - **残留坏道（用户 2026-11-28 实测越界）**：PSD 排除坏道后，`ch_names`、频段功率、1/f 拟合、拓扑图与报告逐通道表必须使用同一可用通道清单；S12 写 `excluded_bads`/`n_excluded_bads`，不得用全部 EEG 通道名索引少一行的 PSD。无可用通道时按既有降级返回，不崩溃。
   - 频段上限超过低通截止 → 该频段标注「受滤波截断」，不报告虚假功率（见 OI-03：gamma 与 40 Hz 低通）。
   - 已分段输入未由本工具滤波 → 不套用 config 低通结论，标「截断状态未知」（审查 01 L10）。
   - 数据过短导致 Welch 窗不足 → 降级窗长并记录。
   - 1/f 拟合不收敛 → 拟合优度记为不可用，R-PSD-01 拒绝触发。
+  - 五频段总功率 ≤ 0 / PSD 无正值 → 相对功率标 `None`/不可用，S12 degraded，报告显示「不可用」（审查 03 M4）。
 - **测试名**：
   - `tests/test_fr04_spectrum.py::test_fr04_psd_shape_and_values`
   - `tests/test_fr04_spectrum.py::test_fr04_five_band_power_table`
@@ -127,7 +147,9 @@
   - `tests/test_fr04_spectral_param.py::test_fr04_spectral_param_adapter_fits_real_psd`
   - `tests/test_fr04_spectral_param.py::test_fr04_spectral_param_adapter_reports_unavailable_on_flat_spectrum`
   - `tests/test_fr04_spectral_param.py::test_fr04_spectral_param_adapter_rejects_empty_input`
-- **状态**：**已验证**（2026-11-27，频谱 10 项 + 适配器 4 项通过；S12 记录承载报告数值）。**频段定义已裁决**（OI-03，用户 2026-11-26）：delta 1–4 / theta 4–8 / alpha 8–12 / beta 12–30 / **gamma 30–40**，gamma 受低通截断须注明。谱参数化改用 **fooof 1.1.1 稳定版 + 适配器封装**（OI-08 已裁决）。**支持 Raw 与 Epochs 两种输入**（OI-24）。
+- `tests/test_fr04_spectrum.py::test_fr04_zero_total_relative_unavailable`
+- `tests/test_fr04_spectrum.py::test_fr04_remaining_bad_channel_psd_alignment`
+- **状态**：**已验证**（2026-11-28，频谱 12 项 + 适配器 4 项通过；S12 记录承载报告数值；零总功率相对功率为不可用；残留坏道时 PSD/通道名/拟合/拓扑同源不越界）。**频段定义已裁决**（OI-03，用户 2026-11-26）：delta 1–4 / theta 4–8 / alpha 8–12 / beta 12–30 / **gamma 30–40**，gamma 受低通截断须注明。谱参数化改用 **fooof 1.1.1 稳定版 + 适配器封装**（OI-08 已裁决）。**支持 Raw 与 Epochs 两种输入**（OI-24）。
 
 ### FR-05 ERP 分析
 
@@ -169,6 +191,7 @@
   - 初学者档 → 隐藏参数编辑控件，只读展示；专家档 → 可编辑参数并触发重跑。
   - 步骤被跳过 → 开启时显示跳过原因，不显示空图。
   - 开关只影响界面渲染，**不影响报告内容与复现包**（见 OI-07）。
+  - v1.0 前结果区须全量展示：全部体检/18 项指标、S01–S17 参数与前后指标、逐通道频谱、ERP 全部条件与峰值、全部规则/证据/局限性；图片 200 DPI、全宽、可放大/下载；不得隐式截断。
 - **测试名**：
   - `tests/test_fr06_transparency.py::test_fr06_toggle_off_renders_nothing`
   - `tests/test_fr06_transparency.py::test_fr06_toggle_on_before_after_figures`
@@ -180,7 +203,14 @@
   - `tests/test_fr06_transparency.py::test_fr06_streamlit_toggles_off_hide_sections`
   - `tests/test_fr06_transparency.py::test_fr06_expert_controls_cover_all_steps`
   - `tests/test_fr06_transparency.py::test_fr06_invalid_expert_param_shows_readable_error`
-- **状态**：**已验证**（2026-11-27，10 项通过；含 S03–S13 图表非空、专家全参数映射、非法参数可读提示、AppTest 解读/导出）。
+  - `tests/test_fr06_transparency.py::test_fr06_all_flat_streamlit_exports`
+  - `tests/test_fr06_transparency.py::test_fr06_readable_overview_and_metric_tables`
+  - `tests/test_fr06_transparency.py::test_fr06_streamlit_toolbar_config`
+  - `tests/test_fr06_transparency.py::test_fr06_full_spectrum_and_erp_rows_are_not_truncated`
+  - `tests/test_fr06_transparency.py::test_fr06_streamlit_full_data_tables_render`
+  - `tests/test_fr06_transparency.py::test_fr06_upload_entry_selection_and_companion_messages`
+  - `tests/test_fr06_transparency.py::test_fr06_multichannel_comparison_annotation`
+- **状态**：**已验证**（2026-11-28，17 项通过；含 S03–S13 图表非空、专家全参数映射、非法参数可读提示、AppTest 解读/导出、全平坦输入三类导出、界面中文表格、200 DPI 工具栏配置、全量频谱/ERP/规则表格、多文件主入口识别与多通道抽样标注）。
 
 ### FR-07 质量评估
 
@@ -240,7 +270,10 @@
   - `tests/test_fr08_report.py::test_fr08_inplace_band_absolute_tamper_fails`
   - `tests/test_fr08_report.py::test_fr08_inplace_band_relative_tamper_fails`
   - `tests/test_fr08_report.py::test_fr08_epoched_health_note`
-- **状态**：**已验证**（2026-11-27，18 项通过）。PDF 采用 xhtml2pdf 0.2.17（OI-11 已处置）；ERP 章节注明基线来源与事件语义；报告含 S15/S16 审计记录；新增 4 项原地篡改与 1 项已分段 M-HC-04 注记。
+  - `tests/test_fr08_report.py::test_fr08_preprocess_labels_are_contextual`
+  - `tests/test_fr08_report.py::test_fr08_semisynthetic_summary_in_limitations`
+  - `tests/test_fr08_report.py::test_fr08_full_spectrum_and_erp_details`
+- **状态**：**已验证**（2026-11-28，21 项通过）。PDF 采用 xhtml2pdf 0.2.17（OI-11 已处置）；ERP 章节注明基线来源与事件语义；报告含 S15/S16 审计记录；新增 4 项原地篡改、1 项已分段 M-HC-04 注记、上下文标签与工具基准摘要、逐通道频谱/全部 ERP 峰值明细与本地灯箱。
 
 ### FR-09 规则化解读
 
@@ -267,8 +300,8 @@
   - `tests/test_fr09_interpret.py::test_fr09_engine_uses_copy_safe_config`
   - `tests/test_fr09_interpret.py::test_fr09_evidence_paths_resolve`
   - `tests/test_fr09_interpret.py::test_fr09_interpret_step_record`
-  - `tests/test_fr09_rules.py` — 26 条规则各一（`test_rule_hc_01` … `test_rule_lim_07`，完整清单见 traceability.md）；其中 24 条为已实现规则，R-DL-01/02 为阶段 5 占位（仅断言不输出）
-- **状态**：**已验证**（2026-11-27，38 项通过：框架 11 + 逐规则用例 26 + 1 边界）；逐规则用例中 24 条为已实现规则，R-DL-01/02 为阶段 5 占位（仅断言不输出）。
+  - `tests/test_fr09_rules.py` — 26 条规则各一（`test_rule_hc_01` … `test_rule_lim_07`，完整清单见 traceability.md）；其中 24 条为已实现规则，R-DL-01/02 为阶段 5 占位（仅断言不输出）；另含 `test_rule_lim_05_requires_denoise_record`
+- **状态**：**已验证**（2026-11-28，39 项通过：框架 11 + 逐规则用例 26 + 1 边界 + 1 L5 触发用例）；逐规则用例中 24 条为已实现规则，R-DL-01/02 为阶段 5 占位（仅断言不输出）。
 
 ### FR-10 复现包导出
 
@@ -296,7 +329,8 @@
   - `tests/test_fr10_repro.py::test_fr10_manifest_audit_chain`
   - `tests/test_fr10_repro.py::test_fr10_manifest_dl_weights`
   - `tests/test_fr10_repro.py::test_fr10_manifest_dl_weights_not_used`
-- **状态**：**已验证**（2026-11-27，11 项通过）。隔离目录从包内 lock 安装并重跑，指标一致、解读文本一致；manifest 记录 S01–S16，S17_repro 随返回值提供；未调用 ICLabel 时写 `not_used`；容差仍为占位（OI-12）。
+  - `tests/test_fr10_repro.py::test_fr10_manifest_software_identity`
+- **状态**：**已验证**（2026-11-28，12 项通过）。隔离目录从包内 lock 安装并重跑，指标一致、解读文本一致；manifest 记录 S01–S16，S17_repro 随返回值提供；未调用 ICLabel 时写 `not_used`，software 含 `project_version`/`git_commit`；容差仍为占位（OI-12）。
 
 ### FR-11 输入限制与错误提示
 
@@ -314,8 +348,22 @@
   - `tests/test_fr11_input_limits.py::test_fr11_corrupt_file_message`
   - `tests/test_fr11_input_limits.py::test_fr11_empty_file_message`
   - `tests/test_fr11_input_limits.py::test_fr11_non_ascii_path`
-  - `tests/test_fr11_fragile_inputs.py::test_fr11_expert_invalid_param_readable_error`（4 参数化）
-- **状态**：**部分已验证**（2026-11-27）：6 项读取错误提示 + 12 项脆弱/非法参数探针通过（共 18 项）；大小上限 200 MB 仍为占位（OI-13）；**阶段 4 完整验收未实现**。
+  - `tests/test_fr11_fragile_inputs.py::test_fr11_streamlit_corrupt_file_readable_error`
+  - `tests/test_fr11_fragile_inputs.py::test_fr11_all_flat_8ch_interpret_report`
+  - `tests/test_fr11_fragile_inputs.py::test_fr11_no_events_8ch_all_bad_interpret_report`
+  - `tests/test_fr11_fragile_inputs.py::test_fr11_all_epochs_rejected_interpret_report`
+  - `tests/test_fr11_fragile_inputs.py::test_fr11_single_flat_channel_interpret_report`
+  - `tests/test_fr11_fragile_inputs.py::test_fr11_duplicate_events_full_flow_report`
+  - `tests/test_fr11_fragile_inputs.py::test_fr11_all_epochs_rejected_full_flow_bundle`
+  - `tests/test_fr11_fragile_inputs.py::test_fr11_single_empty_condition_full_flow_bundle`
+  - `tests/test_fr11_fragile_inputs.py::test_fr11_isolated_eeg_readable_error`
+  - `tests/test_fr11_fragile_inputs.py::test_fr11_brainvision_vhdr_missing_eeg`
+  - `tests/test_fr11_fragile_inputs.py::test_fr11_isolated_companion_files`
+  - `tests/test_fr11_fragile_inputs.py::test_fr11_nonterminal_status_bad_full_flow`
+  - `tests/test_fr11_fragile_inputs.py::test_fr11_corrupt_bdf_gdf_cnt_readable_error`
+  - `tests/test_fr11_fragile_inputs.py::test_fr11_streamlit_isolated_eeg_readable_error`
+  - `tests/test_fr11_fragile_inputs.py::test_fr11_expert_invalid_param_readable_error`（5 参数化）
+- **状态**：**已验证（核心验收，2026-11-28）**：6 项读取错误提示 + 27 项脆弱/非法参数/UI/解读报告探针通过（共 33 项）；全平坦、全坏道、全 epoch 被拒、单通道全平坦均能生成拒绝解读与报告；BDF Status 非末尾且残留坏道全流程不越界；同采样点重复事件、整体空 Epochs、单条件空、孤立 `.eeg/.fdt/.vmrk`、缺 `.eeg` 与损坏 BDF/GDF/CNT 均有可读中文 `InputError`；大小上限 200 MB 仍为占位（OI-13）；读取超时未实现（未验证）。
 
 ### FR-12 ICA 成分分类方法可选
 
@@ -365,11 +413,11 @@
 ### NFR-01 性能
 
 - **原文**：典型数据（约 64 通道、数分钟）的默认流程耗时以演示机实测为准，校准后写回本条。
-- **可检验化（占位，待校准）**：在本机演示环境、PhysioNet S001 拼接 run（64 通道、160 Hz）上，默认配置全流程 wall-clock ≤ **120 s**（占位上限，未经实测）。实测后写回本条并注明机器配置与数据规模。
+- **可检验化（已实测，2026-11-27）**：在本机演示环境（Windows 11 10.0.22000、CPython 3.12.16、OpenBLAS 单线程）、PhysioNet S001 R01+R04 拼接（64 通道、160 Hz、186 s、约 30 事件、含图表）上，默认配置全流程 wall-clock **实测约 13.3 s（两轮 13.33 / 13.81 s）≤ 120 s**。120 s 为验收上限，写入 `config.performance.max_runtime_s`；未为达标削减步骤。2026-11-28 坏道 PSD 对齐修复后同一测试单独复测 **14.96 s**，仍 ≤ 120 s。
 - **输入**：典型规模数据 + 默认配置。**输出**：各步骤耗时与总耗时（写入步骤记录 `duration_s`）。
 - **边界情况**：超过上限 → 如实报告实测值，不得为达标而削减步骤；大文件由 FR-11 上限拦截。
-- **测试名**：`tests/test_nfr01_performance.py::test_nfr01_default_pipeline_runtime`（阶段 4 启用，当前 skip 并标注原因）
-- **状态**：**未实现（阶段 4）/ 阈值为占位**。原文「以实测为准」当前不可检验，见 OI-16。
+- **测试名**：`tests/test_nfr01_performance.py::test_nfr01_default_pipeline_runtime`
+- **状态**：**已验证**（2026-11-27 约 13.3 s（两轮 13.33 / 13.81 s）；2026-11-28 修复后复测 14.96 s；均 ≤ 120 s，数据/机器见上）。
 
 ### NFR-02 可用性
 
@@ -377,8 +425,8 @@
 - **可检验化**：从启动界面到导出报告，全部操作可通过界面控件完成；默认配置下不需要编辑任何文件或命令行参数。
 - **输入**：上传文件 + 一次「一键分析」点击。**输出**：完整报告 + 复现包。
 - **边界情况**：专家模式为可选路径，不得成为默认流程的前置条件；错误提示必须是自然语言而非 traceback。
-- **测试名**：`tests/test_nfr02_usability.py::test_nfr02_no_code_full_flow`（阶段 4 正式验收，计划项）；阶段 3 旁证（已通过，不作为正式验收）：`tests/test_fr06_transparency.py::test_fr06_streamlit_end_to_end`
-- **状态**：**未实现（阶段 4 正式验收）**。阶段 3 已实现界面流程并通过上述 AppTest 旁证；正式验收测试尚未落地，不得提前勾选完成。
+- **测试名**：`tests/test_nfr02_usability.py::test_nfr02_no_code_full_flow`（阶段 4 正式验收）；旁证：`tests/test_fr06_transparency.py::test_fr06_streamlit_end_to_end`
+- **状态**：**已验证**（2026-11-27）：AppTest 上传→一键分析→体检/质量/解读/三类下载按钮；默认初学者档，不需要代码或参数编辑。
 
 ### NFR-03 可复现
 
@@ -386,8 +434,8 @@
 - **可检验化**：同输入同配置连续运行 2 次，全部数值指标与解读文本一致（容差见 OI-12，占位相对误差 ≤ 1e-6）；随机种子统一来自配置。
 - **输入**：同一文件 + 同一配置 + 同一 lock 环境。**输出**：两次运行的指标与解读。
 - **边界情况**：ICA 等含随机性的步骤必须显式传种子；BLAS 多线程导致的浮点差异需在容差内；跨平台一致性不作为验收目标（未验证）。
-- **测试名**：计划（阶段 4）：`tests/test_nfr03_reproducibility.py`；阶段 1 已落地 `tests/test_fr03_preprocess.py::test_fr03_reproducible_two_runs`
-- **状态**：**部分已验证**（阶段 1 步骤链两次运行一致；阶段 4 全流程完整验收未实现）。
+- **测试名**：`tests/test_nfr03_reproducibility.py::test_nfr03_full_flow_two_runs`；阶段 1 已落地 `tests/test_fr03_preprocess.py::test_fr03_reproducible_two_runs`
+- **状态**：**已验证**（2026-11-27）：两次全流程的步骤签名、指标表、解读文本与种子一致。
 
 ### NFR-04 可维护
 
@@ -395,8 +443,8 @@
 - **可检验化**：每个处理步骤为纯函数（不修改输入对象、不依赖全局状态、不直接读写界面），可单独调用并断言输出；步骤记录由函数返回值携带。
 - **输入**：单步所需数据与参数。**输出**：新数据对象 + 步骤记录。
 - **边界情况**：不得在步骤函数内直接渲染界面或写报告；副作用（落盘图）集中在导出层。
-- **测试名**：计划（阶段 4）：`tests/test_nfr04_maintainability.py`；已落地 `tests/test_fr03_preprocess.py::test_fr03_steps_do_not_mutate_input`；文档一致性 `tests/test_nfr04_docs_consistency.py::test_nfr04_matrix_test_names_exist`、`::test_nfr04_rule_count_matches_spec`、`::test_nfr04_config_calibration_flags_match_spec`、`::test_nfr04_forbidden_words_match_spec`、`::test_nfr04_rule_templates_avoid_forbidden_words`、`::test_nfr04_conditional_forbidden_words_match_spec`
-- **状态**：**部分已验证**（陷波/带通/重参考不修改输入；文档一致性 6 项通过；其余步骤待补；阶段 4 完整验收未实现）。
+- **测试名**：`tests/test_nfr04_maintainability.py::test_nfr04_steps_are_pure_functions`；已落地 `tests/test_fr03_preprocess.py::test_fr03_steps_do_not_mutate_input`；文档一致性 `tests/test_nfr04_docs_consistency.py::test_nfr04_matrix_test_names_exist`、`::test_nfr04_rule_count_matches_spec`、`::test_nfr04_config_calibration_flags_match_spec`、`::test_nfr04_forbidden_words_match_spec`、`::test_nfr04_rule_templates_avoid_forbidden_words`、`::test_nfr04_conditional_forbidden_words_match_spec`
+- **状态**：**已验证**（2026-11-27）：S02–S13 步骤函数逐步断言输入数据不变且返回独立记录；文档一致性 6 项通过。
 
 ---
 
@@ -426,3 +474,11 @@
 | 2026-11-27 | v2.5 | 审查 02 批次 4（M9/M10/M11/L2）：FR-06 补每步图表、专家全参数映射、非法参数可读提示、开关隐藏与 AppTest 解读/导出测试；状态 8→10 项 | 每步图缺失、专家控件不全、非法参数 traceback、UI 无解读/进度 | FR-06 测试清单与状态；**验收标准原文未改动** |
 | 2026-11-27 | v2.6 | 审查 02 批次 5（L3）：FR-06 计数经 `pytest --collect-only` 复核为 10 项；NFR-02 改为「未实现（阶段 4 正式验收）」，阶段 3 AppTest 仅作旁证、不提前勾选；FR-09 明确 26 条规则中 24 条已实现、R-DL-01/02 为阶段 5 占位；FR-11/12 与 NFR-03/04 补「阶段 4/5 完整验收未实现」 | 文档计数字段与实际 collect-only 对齐；避免把阶段 5 占位规则计入已实现，避免提前声称 NFR-02 通过 | FR-06/09/11/12、NFR-02/03/04 状态；**验收标准原文未改动** |
 | 2026-11-27 | v2.7 | 审查 02 复核 M2/M12：FR-08 补 4 项原地篡改 + 1 项已分段 M-HC-04 注记测试（13→18）；FR-10 补未调用 ICLabel 的 `dl_weights=not_used` 测试（10→11） | 复核发现共享引用导致原地篡改静默通过、M-HC-04 注记缺失、manifest 仅 `null` | FR-08/FR-10 测试清单与状态；**验收标准原文未改动** |
+| 2026-11-27 | v2.8 | 阶段 4：FR-11 补 UI 可读错误测试（18→19）并标核心验收通过；NFR-01 写入实测约 13.3 s（两轮 13.33 / 13.81 s）与 120 s 上限 + `performance.max_runtime_s`；NFR-02/03/04 落地正式测试并标已验证 | 阶段 4 联调、性能实测、全流程复现与步骤纯函数验收 | FR-11、NFR-01~04 状态与测试清单；**阈值与验收标准未放宽** |
+| 2026-11-28 | v2.9 | 审查 03 批次 1：FR-04 14→15（零总功率相对功率不可用）；FR-06 10→12（全平坦 UI 导出、中文表格）；FR-08 18→20（上下文标签、工具基准摘要）；FR-09 38→39（R-LIM-05 实际记录触发）；FR-10 11→12（software 版本/commit）；FR-11 19→23（四类脆弱输入解读/报告） | 审查 03 S1/M1/M3/M4/L4/L5/L6 实测 | 上述需求测试清单与状态；**验收标准/阈值未改动** |
+| 2026-11-28 | v2.10 | FR-03 40→43（重复事件 drop/merge 参数化 + 非法策略），补同采样点重复事件边界；FR-11 23→25（全流程重复事件报告 + 非法策略参数化） | 用户真实上传触发 MNE 重复事件异常；默认 drop 且须显式记录，不得静默丢弃 | FR-03/FR-11 的测试清单与状态；**验收标准与 250 µV 阈值未改动** |
+| 2026-11-28 | v2.11 | FR-03 43→45（整体空 Epochs、单条件空）；FR-11 25→27（全空/单空全流程报告与复现包）；边界补 S11 降级图与 S13 跳过空条件 | 用户外部 Practice 数据 `empty`/`[]` 条件无 epoch，S13 `average()` 崩溃 | FR-03/FR-11 测试清单与状态；**250 µV 未改** |
+| 2026-11-28 | v2.12 | FR-06 12→15（工具栏配置、全量频谱/ERP 行、全量 UI 表格）；FR-08 20→21（逐通道/全部峰值明细与灯箱）；FR-06 边界补全量展示与 200 DPI | v1.0 前界面/报告呈现优化，消除局部截断 | FR-06/FR-08 测试清单与状态；**验收标准/阈值未改动** |
+| 2026-11-28 | v2.13 | FR-01 扩展 BDF/BrainVision/FIF/GDF/CNT 与 `.eeg` 自动切换；FR-06 补全通道交互；FR-11 补格式错误探针；测试清单与状态同步 | 用户要求常见脑电格式与 62 通道图透明展示 | FR-01/06/11；**算法/250 µV 未改** |
+| 2026-11-28 | v2.14 | FR-01 20→21（非末尾 EOG 64 通道全流程）；FR-04 15→16（残留坏道 PSD/通道名对齐）；FR-11 32→33（非末尾 Status + 残留坏道 BDF 全流程）；FR-04 边界补残留坏道规则 | 用户真实 BrainVision/BDF 触发 `index 63/62 out of bounds`；根因为 PSD 排除坏道后仍用全部 EEG 通道名索引 | FR-01/04/11 测试清单与状态；**验收标准/250 µV/历史验证数值未改动** |
+| 2026-11-28 | v2.15 | NFR-01 补 2026-11-28 修复后复测 14.96 s（仍 ≤120 s），保留既有 13.3/13.92 s 历史记录 | 坏道 PSD 对齐修复后重新单独实测 NFR-01，如实更新当前值 | NFR-01 状态；**120 s 验收上限未改** |

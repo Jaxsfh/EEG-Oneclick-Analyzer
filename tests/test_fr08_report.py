@@ -87,6 +87,41 @@ def test_fr08_required_sections_content(report_pipeline, default_config):
         assert word not in html, word
 
 
+def test_fr08_preprocess_labels_are_contextual(report_pipeline, default_config):
+    """审查 03 M1：同名键按步骤消歧，不得把 n_total/M-HC-02/M-EPO-* 误标。"""
+    bundle = build_report(report_pipeline, default_config)
+    html = bundle.html
+    for wrong in (
+        "通道总数: 154",
+        "M-HC-02 初筛坏道比例",
+        "M-EPO-01 保留 trial 数",
+        "M-EPO-02 拒绝比例",
+    ):
+        assert wrong not in html, wrong
+    for right in (
+        "候选 epoch 数: 154",
+        "平坦通道数: 0",
+        "epoch 保留率: 1.0000",
+        "拒绝原因分布: 无",
+    ):
+        assert right in html, right
+
+
+def test_fr08_semisynthetic_summary_in_limitations(report_pipeline, default_config):
+    """审查 03 M3：第 8 节展示工具基准 V-01~V-04 实测值、未达标与来源。"""
+    bundle = build_report(report_pipeline, default_config)
+    html = bundle.html
+    for token in (
+        "工具基准验证摘要", "V-01", "V-02", "0.7500",
+        "V-03", "0.5019", "V-04", "3.2113",
+        "OI-27", "outputs/semisynthetic_validation.json",
+        "仅代表工具基准测试结果，非当前用户数据表现",
+    ):
+        assert token in html, token
+    for word in default_config["interpret"]["forbidden_words"]:
+        assert word not in html, word
+
+
 def test_fr08_report_fails_on_section_tamper(report_pipeline, default_config):
     """审查 02 M2：ERP 峰值、1/f exponent、频段绝对/相对功率被篡改均须失败。"""
     cases = ("erp_peak", "exponent", "band_absolute", "band_relative")
@@ -143,6 +178,33 @@ def test_fr08_inplace_band_relative_tamper_fails(fresh_report_result, default_co
     result.analysis["spectrum"]["band_power_relative"]["alpha"][0] += 0.1
     with pytest.raises(ReportError):
         build_report(result, default_config)
+
+
+def test_fr08_full_spectrum_and_erp_details(report_pipeline, default_config):
+    """v1.0：报告保留均值表，同时提供逐通道与全部峰值明细。"""
+    bundle = build_report(report_pipeline, default_config)
+    spectrum = report_pipeline.analysis["spectrum"]
+    context = bundle.context["spectrum"]
+    assert len(context["channel_absolute_rows"]) == len(spectrum["ch_names"])
+    assert len(context["channel_relative_rows"]) == len(spectrum["ch_names"])
+    assert len(context["fit_rows"]) == len(spectrum["aperiodic_fit"])
+    assert all(
+        set(row) >= {"offset", "exponent", "r_squared", "error"}
+        for row in context["fit_rows"]
+    )
+    assert sum(
+        len(row["peaks"]) for row in bundle.context["erp"]["conditions"]
+    ) == len(bundle.context["erp"]["all_peaks"])
+    assert len(bundle.context["erp"]["all_peaks"]) > 5
+    for token in (
+        "逐通道绝对功率", "逐通道相对功率", "全部通道 1/f 拟合明细",
+        "全部峰值明细", "lightbox", "data-action=\"zoom-in\"",
+    ):
+        assert token in bundle.html, token
+    assert "<script src=" not in bundle.html
+    assert "https://" not in bundle.html.lower()
+    for word in default_config["interpret"]["forbidden_words"]:
+        assert word not in bundle.html, word
 
 
 def test_fr08_epoched_health_note(real_epoched_set, default_config):

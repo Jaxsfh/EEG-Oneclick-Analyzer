@@ -14,7 +14,7 @@ requests
 
 # --- 信号分析与谱参数化 ---
 fooof==1.1.1       # OI-08 已裁决：改用稳定版 + 适配器封装（src/analysis/spectral_param.py）
-                   # 实测可用（r2=0.9842）；注意 fooof 自身声明已弃用、不再更新，由 specparam 承接
+                   # 实测可用（r2=0.9850，见 outputs/calibration_stage1.json#fooof_example）；注意 fooof 自身声明已弃用、不再更新，由 specparam 承接
 specparam          # 已被 fooof 取代，当前未使用；保留待用户确认后再移除（见 OI-08）
 mne-icalabel[onnx,ica]   # 推理后端必须显式选 extra，否则 FR-12 无法运行；见 OI-09
 

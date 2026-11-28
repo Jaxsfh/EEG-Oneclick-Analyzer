@@ -1,6 +1,6 @@
 # 04 解读规则规范
 
-版本 v2.7 ｜ 日期 2026-11-27 ｜ 来源：计划书 v0.2 第 6.3 节 ｜ 覆盖：FR-09, FR-08（解读章节）, P4
+版本 v2.9 ｜ 日期 2026-11-28 ｜ 来源：计划书 v0.2 第 6.3 节 ｜ 覆盖：FR-09, FR-08（解读章节）, P4
 
 **核心约束**：解读由规则模板生成，不用大模型自由生成（计划书 5.4）。同样数据必须得到同样解读，可测试、可追溯。
 
@@ -102,7 +102,7 @@ R-LIM-01 的规范证据为「—」，允许 `evidence=[]`；其余规则必须
 | --- | --- | --- | --- | --- |
 | R-PSD-01 | 在 8–12 Hz 内检出高于 1/f 拟合曲线的谱峰（`M-PSD-02 ≥ 1`） | 「在 {通道集合} 观察到位于 {f0} Hz、高于 1/f 背景 {h} dB 的谱峰，处于 alpha 频段范围内。」 | M-PSD-02；`spectrum.alpha_peaks.<channel>` 的 `center_freq` / `height` | `M-PSD-01 < 0.75`（拟合不可信）或无检出峰 → 不触发 |
 | R-PSD-02 | `M-PSD-01 < 0.75` | 「1/f 拟合优度中位数为 {r2}，低于 {threshold}，本报告不提供基于谱峰的解读。」 | M-PSD-01 | 拟合不可用 → 输出不可用原因 |
-| R-PSD-03 | 频段功率表可用 | 「各频段相对功率为：delta {delta}、theta {theta}、alpha {alpha}、beta {beta}、gamma {gamma}。频段定义见方法描述；{gamma_note}」其中 `{gamma_note}`：Raw 路径为「gamma 上限受 {h_freq} Hz 低通截断」或「gamma 未受本工具低通截断」；已分段输入为「gamma 上限的截断状态未知（输入已分段，未由本工具滤波）」（L10 口径） | `spectrum.band_power_relative.<band>` 的 `mean`；`spectrum.bands`、`truncation_status` 仅作方法说明 | 任一频段不可用 → 该项标不可用，不填假值 |
+| R-PSD-03 | 频段功率表可用 | 肯定句：「各频段相对功率为：delta {delta}、theta {theta}、alpha {alpha}、beta {beta}、gamma {gamma}。频段定义见方法描述；{gamma_note}」其中 `{gamma_note}`：Raw 路径为「gamma 上限受 {h_freq} Hz 低通截断」或「gamma 未受本工具低通截断」；已分段输入为「gamma 上限的截断状态未知（输入已分段，未由本工具滤波）」（L10 口径）。拒绝句：「频段相对功率不可用，不提供完整频段功率解读：{reason}」 | 肯定句：`spectrum.band_power_relative.<band>` 的 `mean`；拒绝句：必须改用 `record.S12_spectrum.status` / `record.S12_spectrum.reason`，不得引用不存在的频段路径 | 任一频段不可用、`band_power_relative` 缺失/为空、或五频段总功率 ≤ 0 → 拒绝句，不填假值 |
 
 **R-PSD-01 与 R-PSD-02 互斥**：拟合优度不足时只输出 R-PSD-02 拒绝句。
 
@@ -137,7 +137,7 @@ R-LIM-01 的规范证据为「—」，允许 `evidence=[]`；其余规则必须
 | R-LIM-02 | `n_channels < 32`（占位） | 「通道数为 {n_channels}，空间覆盖有限，拓扑与源定位相关结论受限。」 | `summary.n_channels` |
 | R-LIM-03 | 存在未校准阈值 | 「质量评级阈值中有 {n_uncalibrated} 项为占位经验值，尚未在测试数据上校准，评级仅供参考。」 | `metrics.uncalibrated_threshold_count` |
 | R-LIM-04 | 电极位置缺失 | 「电极位置信息缺失，拓扑图与空间插值不可用，已按降级策略处理。」 | `meta.montage_available` |
-| R-LIM-05 | 启用任一 DL 模块 | 「深度学习模块仅在半合成基准上验证，对真实数据的泛化能力未知。」 | `config.dl.denoise.enabled` |
+| R-LIM-05 | 实际存在 `S18_denoise` 记录且 `status in ("ok", "degraded")`（FR-13 未实现前不得仅凭配置开关触发） | 「深度学习模块仅在半合成基准上验证，对真实数据的泛化能力未知。」 | `record.S18_denoise.status` / `record.S18_denoise.reason` |
 | R-LIM-06 | 输入已分段（`is_epoched=True`） | 「输入已是分段数据，本工具未对其做预处理，因此无法评价其预处理质量。」 | `meta.is_epoched` |
 | R-LIM-07 | 无独立 EOG 且 ICA 已执行 | 「前额方差下降不能区分眼电与脑活动。」 | `meta.eog_channels` 为空 |
 
@@ -150,7 +150,7 @@ R-LIM-01 的规范证据为「—」，允许 `evidence=[]`；其余规则必须
 - 框架级测试在 `tests/test_fr09_interpret.py`（见 01-requirements.md FR-09）。
 - 必须覆盖：触发/不触发、拒绝优先于肯定、证据缺失时拒绝、禁用词扫描、确定性（同输入两次输出完全一致）、数值全部来自步骤记录。
 - 条件式禁用词（`正常`/`异常`）的语义判定已实现：`test_fr09_conditional_forbidden_semantics` 覆盖「禁止临床谓语用法、允许描述性用法」正反例。
-- **状态**：**部分实现**（2026-11-27）：24 条规则已实现并逐条验证；R-DL-01/02 为阶段 5 占位，仅断言不输出。测试 `tests/test_fr09_interpret.py`（含证据路径合法性/可解析性校验）+ `tests/test_fr09_rules.py` 共 27 项（26 条规则各一 + 1 个边界）通过；条件式禁用词语义判定已实现。
+- **状态**：**部分实现**（2026-11-28）：24 条规则已实现并逐条验证；R-DL-01/02 为阶段 5 占位，仅断言不输出。`tests/test_fr09_rules.py` 规则测试 **28 项**（26 条规则各一 + 1 个边界 + 1 个 R-LIM-05 触发用例）；连同 `tests/test_fr09_interpret.py` 框架 11 项，共 **39 项**通过；条件式禁用词语义判定已实现。
 
 ## 6. 变更记录
 
@@ -165,3 +165,5 @@ R-LIM-01 的规范证据为「—」，允许 `evidence=[]`；其余规则必须
 | 2026-11-27 | v2.5 | 审查 02 批次 2（M3/M6/M7）：新增 R-ERP-05（单条件 M-ERP-01 红档拒绝并抑制 R-ERP-03），规则总数 25→**26**；R-ERP-01/02/03 触发与证据改用 `per_condition.<cond>.*`；R-PSD-01/03 与 R-LIM-02~07 证据改为真实分析/记录路径；§1 新增证据路径合法性表；R-LIM-01 允许空证据 | 审查 02 M3 同编号不同值、M6 低信度肯定句、M7 证据指向 M-PSD-03/M-ERP-03/meta.n_subjects/metrics.n_uncalibrated 等不存在字段 | §1、§4.5、§4.6、§4.8、§5；逐规则测试 26 项；无阈值变更 |
 | 2026-11-27 | v2.6 | 计数校正：`test_fr09_rules.py` 实际为 26 条规则各一 + 1 个“单条件红档但均值未红档”边界用例，共 27 项；§5 状态文字同步 | 审查 02 批次 4 复核 collect-only 实际用例数与状态文字 | §5 状态；规则内容与条数未变 |
 | 2026-11-27 | v2.7 | 审查 02 批次 5（L3）：明确「规则表 26 条 = 已实现验证 24 条 + 阶段 5 占位 2 条（R-DL-01/02 未实现）」；§5 由「已实现」改为「部分实现」并删除「仅登记、不扫描」过期表述 | 避免把 2 条空断言占位计入已实现规则；条件式禁用词扫描已在 FR-09 落地 | §2、§4、§5；规则内容与条数未变 |
+| 2026-11-28 | v2.8 | 审查 03 批次 1：R-PSD-03 拒绝分支改用 `record.S12_spectrum.status/reason` 证据，覆盖缺失/空/零功率；R-LIM-05 触发改为实际 `S18_denoise` 记录，FR-13 未实现前配置开关不输出 | 审查 03 S1 实测证据路径不存在导致 `InterpretationError`；L5 配置开关产生无依据声明 | §4.6、§4.8；规则总数与阈值未变 |
+| 2026-11-28 | v2.9 | 审查 03 批次 2（L2）：§5 测试计数改为实际 collect-only：规则测试 28 项 + 框架 11 项 = 39 项 | 原文 27 项只对应旧规则文件，与全量实际不符 | §5；规则内容/条数未变 |

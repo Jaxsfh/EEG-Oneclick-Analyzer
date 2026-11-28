@@ -23,13 +23,20 @@ def _window_mask(times: np.ndarray, window: tuple[float, float]) -> np.ndarray:
     return (times >= window[0]) & (times <= window[1])
 
 
+def _eeg_data(epochs: mne.BaseEpochs) -> np.ndarray | None:
+    picks = mne.pick_types(epochs.info, eeg=True, exclude="bads")
+    if len(picks) == 0:
+        return None
+    return epochs.get_data(picks=picks)
+
+
 def split_half_reliability(epochs: mne.BaseEpochs, window: tuple[float, float]) -> float | None:
     """M-ERP-01：奇数 trial 平均与偶数 trial 平均在搜索窗内的 Pearson 相关（逐通道后取均值）。
 
     口径：不做 Spearman-Brown 校正（规范允许但须写明，此处选择未校正）。
     """
-    data = epochs.get_data(picks="eeg")
-    if data.shape[0] < 4:
+    data = _eeg_data(epochs)
+    if data is None or data.shape[0] < 4:
         return None
     mask = _window_mask(epochs.times, window)
     if mask.sum() < 3:
@@ -51,7 +58,9 @@ def sme_mean_amplitude(epochs: mne.BaseEpochs, window: tuple[float, float]) -> f
     SME = 单 trial 窗内平均波幅的样本标准差(ddof=1) / sqrt(N)，逐通道后取均值。
     这是均值的标准误定义式。峰值口径 SME 需 bootstrap，本阶段不实现（规范注明）。
     """
-    data = epochs.get_data(picks="eeg")
+    data = _eeg_data(epochs)
+    if data is None:
+        return None
     n_trials = data.shape[0]
     if n_trials < 2:
         return None
@@ -218,9 +227,22 @@ def run(
         }
         conditions: dict[str, Any] = {}
         evoked_by_condition: dict[str, Any] = {}
+        empty_conditions: list[str] = []
         for condition in working.event_id:
             subset = working[condition]
             n_trials = len(subset)
+            if n_trials == 0:
+                empty_conditions.append(condition)
+                conditions[condition] = {
+                    "n_trials": 0,
+                    "meets_min_trials": False,
+                    "peaks": [],
+                    "split_half_reliability": None,
+                    "sme_uv": None,
+                    "empty_condition": True,
+                    "note": "该条件无保留 epoch，未计算平均波形。",
+                }
+                continue
             evoked = subset.average()
             evoked_by_condition[condition] = evoked
             amplitudes = evoked.data * 1e6
@@ -245,6 +267,7 @@ def run(
                 "peaks": peaks,
                 "split_half_reliability": reliability,
                 "sme_uv": sme,
+                "empty_condition": False,
             }
 
         all_reliability = [c["split_half_reliability"] for c in conditions.values() if c["split_half_reliability"] is not None]
@@ -256,6 +279,7 @@ def run(
                 "n_trials": data["n_trials"],
                 "meets_min_trials": data["meets_min_trials"],
                 "peaks": data["peaks"],
+                "empty_condition": data.get("empty_condition", False),
             }
             for name, data in conditions.items()
         }
@@ -274,15 +298,25 @@ def run(
             "baseline_source": baseline_source,
             "min_trials": min_trials,
             "n_conditions": len(conditions),
+            "empty_conditions": empty_conditions,
             "interpretation_allowed": {
                 name: bool(c["meets_min_trials"]) for name, c in conditions.items()
             },
         }
-        insufficient = [name for name, c in conditions.items() if not c["meets_min_trials"]]
-        status = "degraded" if (insufficient or baseline_source == "unavailable") else "ok"
+        insufficient = [
+            name for name, c in conditions.items()
+            if c["n_trials"] > 0 and not c["meets_min_trials"]
+        ]
+        status = "degraded" if (
+            insufficient or empty_conditions or baseline_source == "unavailable"
+        ) else "ok"
         reason = (
             f"按 {len(conditions)} 个条件平均，{baseline_note}搜索窗 {list(window)} s。"
             + (f" 条件 {insufficient} 的 trial 数低于 {min_trials}，拒绝解读。" if insufficient else "")
+            + (
+                f" 条件 {empty_conditions} 无保留 epoch，未计算平均波形，其他条件继续。"
+                if empty_conditions else ""
+            )
         )
         record = StepRecord(
             step_id="S13_erp", order=order, name="ERP 分析", requirement="FR-05",
@@ -297,6 +331,7 @@ def run(
                 "peak_search_window": list(window),
                 "event_semantics": semantics,
                 "insufficient_conditions": insufficient,
+                "empty_conditions": empty_conditions,
                 "baseline_source": baseline_source,
                 "baseline_applied_by_tool": baseline_by_tool,
                 "baseline_applied": effective_baseline,

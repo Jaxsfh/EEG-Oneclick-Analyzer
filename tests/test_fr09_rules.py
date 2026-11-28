@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from dataclasses import replace
 
 import pytest
 
+from core.step_record import StepRecord
 from interpret.engine import interpret
 from interpret_helpers import (
     override_analysis,
@@ -235,8 +237,21 @@ def test_rule_lim_04(eeglab_pipeline, default_config):
 def test_rule_lim_05(eeglab_pipeline, default_config):
     config = deepcopy(default_config)
     config["dl"]["denoise"]["enabled"] = True
-    assert _items(eeglab_pipeline, config, "R-LIM-05")
+    assert _items(eeglab_pipeline, config, "R-LIM-05") == []
     assert _items(eeglab_pipeline, default_config, "R-LIM-05") == []
+
+
+def test_rule_lim_05_requires_denoise_record(eeglab_pipeline, default_config):
+    config = deepcopy(default_config)
+    config["dl"]["denoise"]["enabled"] = True
+    denoise = StepRecord(
+        step_id="S18_denoise", order=18, name="DL 去噪", requirement="FR-13",
+        status="ok", reason="DL 去噪步骤已执行。", metrics_after={},
+    )
+    result = replace(eeglab_pipeline, records=[*eeglab_pipeline.records, denoise])
+    items = _items(result, config, "R-LIM-05")
+    assert items
+    assert items[0].evidence[0]["metric_id"] == "record.S18_denoise.status"
 
 
 def test_rule_lim_06(eeglab_pipeline, default_config):

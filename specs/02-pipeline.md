@@ -1,6 +1,6 @@
 # 02 预处理与分析流水线规范
 
-版本 v2.16 ｜ 日期 2026-11-27 ｜ 来源：计划书 v0.2 第 5 节 ｜ 覆盖：FR-01, FR-02, FR-03, FR-04, FR-05, FR-11, NFR-03, NFR-04
+版本 v2.23 ｜ 日期 2026-11-28 ｜ 来源：计划书 v0.2 第 5 节 ｜ 覆盖：FR-01, FR-02, FR-03, FR-04, FR-05, FR-11, NFR-03, NFR-04
 
 **除明确注明已校准者外，数值参数均为占位值，未经测试数据校准。** 机器可读实例见 `config/default.yaml`，两者必须一致；改参数先改本文件再改 YAML 再改代码。逐项校准状态见 03-validation.md 第 3 节登记表。
 
@@ -30,8 +30,15 @@
 约束：
 - 步骤函数为**纯函数**：不修改输入对象、不依赖全局状态、不直接渲染界面或写报告（NFR-04）。
 - **记录快照（审查 02 复核 M2）**：构造 `StepRecord` 时对 `params`、`metrics_before`、`metrics_after`、`figures` 做深拷贝快照；不可深拷贝对象保留原引用，但容器本身必须独立。确保记录与 `result.analysis` 不共享可变对象，否则原地篡改分析字典会同时改写「来源记录」，交叉校验失效。回归测试见 traceability FR-08 的 `test_fr08_inplace_*` 4 项。
-- 报告中的任何数值必须能在步骤记录中找到来源；交叉校验不一致则报告生成失败（FR-08）。
+- 报告中的任何数值必须能在步骤记录中找到来源；交叉校验不一致则报告生成失败（FR-08）。**报告生成阶段任何未预期异常（含解读证据解析失败）必须统一转为 `ReportError`，不得把 `InterpretationError`/原生异常直接抛给界面。**
 - 跳过/降级的步骤**仍写入记录**，不得静默省略（P3 透明可控）。
+
+### 0.1 通道索引契约（用户 2026-11-28 实测越界）
+
+- 对 `raw.get_data(picks=...)` / `epochs.get_data(picks=...)` 返回的二维数组，行号只能是 **`0 .. len(picks)-1`**；禁止把全局 picks 元素直接当子集数组行号。通道名必须由**同一 picks**生成：`[inst.ch_names[i] for i in picks]`。
+- 通道筛选（EEG、排除坏道、montage 匹配）必须显式落到 picks；不得一路用「全部通道名」、另一路用「排除坏道后的数据」。
+- 前后对比图与指标对比按 `before.ch_names` / `after.ch_names` 的**公共 EEG 通道名**对齐，禁止假设两者通道数、顺序或坏道集合相同。
+- 子集通道索引越界属于必须修复的缺陷，不得用截断、补零或静默跳过掩盖。
 
 步骤链固定顺序：
 
@@ -62,9 +69,17 @@ S01_read → S02_healthcheck → S03_notch → S04_bandpass → S05_bads_detect
 | 格式 | 读取入口 | 备注 |
 | --- | --- | --- |
 | EDF | `mne.io.read_raw_edf` | 含 annotation 通道，转为事件 |
+| BDF | `mne.io.read_raw_bdf` | annotation 未解析出事件时检查 `Status`/`STIM` 通道，用 `mne.find_events` 转为统一事件标注 |
 | SET | `mne.io.read_raw_eeglab` / `mne.read_epochs_eeglab` | 需同名 `.fdt`；已分段数据走 epochs 入口 |
+| BrainVision | `mne.io.read_raw_brainvision` | `.vhdr` 为入口；必须同名 `.eeg`，`.vmrk` 可选；缺文件给中文 `InputError` |
+| FIF | `mne.io.read_raw_fif` / `mne.read_epochs` | 自动识别连续 Raw 与已分段 Epochs |
+| GDF | `mne.io.read_raw_gdf` | 统一捕获异常为中文 `InputError` |
+| CNT | `mne.io.read_raw_cnt` | 统一捕获异常为中文 `InputError` |
 
-**API 依据要求**：实现前必须在已安装的 mne 1.13.2 上用小例子跑通，确认参数名与返回类型，不凭记忆写（总则）。
+- **BrainVision 单传 `.eeg`**：若同目录存在同名 `.vhdr`，自动从 `.vhdr` 读取并在 S01 记录 `requested_path`/自动切换说明；无 `.vhdr` 时抛中文 `InputError`：「BrainVision 的 .eeg 文件不含头信息，请同时上传对应的 .vhdr 与 .vmrk 文件；若为其他设备专有 .eeg 格式，请先导出为 EDF/BDF/SET」。
+- **孤立伴随文件**：单独 `.fdt`、`.vmrk` 或 `.eeg` 不能作为主入口；UI 与 loader 都要给出补传提示，不得尝试读取或静默跳过。
+- **多文件输入**：UI 将同一批上传文件放入同一临时目录；主入口优先级 `.vhdr` > `.set` > 其他单一主文件；多个主文件同时存在时给中文冲突提示。复现包 manifest 的 `input.companions` 记录所有同名伴随文件（名称、SHA256、大小、可选 URL）。
+- **API 依据要求**：实现前必须在已安装的 mne 1.13.2 上用小例子跑通，确认参数名与返回类型，不凭记忆写（总则）。
 
 ### 1.2 通道名规范化与电极位置（阶段 0 实测，强制）
 
@@ -186,8 +201,17 @@ S01_read → S02_healthcheck → S03_notch → S04_bandpass → S05_bads_detect
 
 ### 3.6 分段（S11）
 
-- 参数：`tmin` -0.2 s、`tmax` 0.8 s、`baseline` [-0.2, 0.0]、`reject_peak_to_peak_uv` **250（已校准：6 被试合并，依据第 8.2 节）**。tmin/tmax/baseline 仍为占位，须按事件类型校准。
+- 参数：`tmin` -0.2 s、`tmax` 0.8 s、`baseline` [-0.2, 0.0]、`reject_peak_to_peak_uv` **250（已校准：6 被试合并，依据第 8.2 节）**、`event_repeated` **drop**。tmin/tmax/baseline 仍为占位，须按事件类型校准。
 - **基线来源显式传递（审查 02 M5）**：S11 成功分段时，`Epochs` 由本工具按 `preprocess.epoch.baseline` 施加基线，步骤记录必须写 `baseline_source="tool_applied"`、`baseline_applied_by_tool=true` 与实际基线窗口；pipeline 将该上下文传入 S13，S13 不得仅凭 `Epochs.baseline` 非空推断为输入自带基线。
+- **同采样点重复事件（用户 2026-11-28 实测触发 MNE `Event time samples were not unique`）**：
+  - 配置键 `preprocess.epoch.event_repeated`，合法值 `drop` / `merge` / `error`，默认 `drop`；非法值抛中文 `ParamError`。
+  - 构造 `mne.Epochs` 前，按筛选后的 `events[:, 0]` 统计：`n_repeated_events` 为每个重复采样点首个之外的事件数，`n_repeated_event_samples` 为涉及采样点数，`repeated_event_labels` 为涉及的事件标签（去重）。
+  - `drop`：保留同采样点首个事件、丢弃后续事件。`n_repeated_events > 0` 时，S11 `metrics_after` 必须写 `n_repeated_events_dropped=n_repeated_events`，`reason` 用中文写明数量、采样点数、涉及标签与策略，`status="degraded"`。**不得静默丢弃。**
+  - `merge`：按 MNE 语义合并为组合事件；同样记录 `n_repeated_events`、`n_repeated_event_samples`、`repeated_event_labels`，不写 `n_repeated_events_dropped`，`status="degraded"`。
+  - `error`：出现重复事件时转为中文 `ParamError`，不得把 MNE 原生 `RuntimeError` 直接抛给界面。
+  - S11 记录的 `event_id` 为实际构建后的 `epochs.event_id`。被丢弃后为空的条件不得进入条件计数或后续 ERP 索引；条件计数使用 `epochs.event_id` 的安全过滤结果。
+- **空 Epochs（`len(epochs) == 0`，用户 2026-11-28 实测触发）**：S11 必须 `status="degraded"`，`M-EPO-01=0.0`，`M-EPO-02` 写入完整拒绝原因分布；S11 步骤图改为**拒绝原因统计条形图**，不得绘制空白占位图；`reason` 用中文列出主要丢弃原因（窗口越界/边界标注/峰峰值超阈值等）并给出检查伪迹、事件位置或在专家模式调整窗口/阈值的建议。S13 不得对该空 Epochs 调用 `average()`。
+- **单条件空（`len(epochs[cond]) == 0`，其他条件非空）**：S11 在 `metrics_after.empty_conditions` 标出该条件、`status="degraded"`，`reason` 注明该条件有效试次为 0；S13 跳过该条件的 `average()` 与绘图，写 `per_condition.<cond>.n_trials=0`、`M-ERP-01/02=None`，其他条件继续计算；报告 ERP 图同样跳过空条件，不得中断。
 - 无事件 → `status=skipped`，FR-05 置灰。
 - 已分段数据（SET）→ **不做预处理**，见第 3.8 节（OI-24 已裁决）。
 - 指标：`M-EPO-01` epoch 保留率、`M-EPO-02` 拒绝原因分布。
@@ -229,7 +253,7 @@ S01_read → S02_healthcheck → S03_notch → S04_bandpass → S05_bads_detect
 | S07 `run_rereference` | `method == "average"` |
 | S08 `run_fit` | `n_components ≥ 1`；`max_iter ≥ 1`；`0 ≤ fit_highpass_hz < sfreq/2`；method ∈ {infomax, fastica, picard}；`min_channels ≥ 1`。`n_components` 超过可用通道/秩时**显式降级并记录**（`requested_n_components` + reason），不静默 |
 | S09 `run_classify` | `0 ≤ ic_threshold ≤ 1`；`0 ≤ rule_corr_threshold ≤ 1`；`rule_kurtosis_threshold ≥ 0`；`iclabel_min_channels ≥ 1` |
-| S11 `run_epoch` | `tmin < tmax`；`baseline[0] < baseline[1]` 且落在 `[tmin, tmax]`；`reject_peak_to_peak_uv ≥ 0` |
+| S11 `run_epoch` | `tmin < tmax`；`baseline[0] < baseline[1]` 且落在 `[tmin, tmax]`；`reject_peak_to_peak_uv ≥ 0`；`event_repeated ∈ {drop, merge, error}` |
 | S12 `spectrum.run` | `0 < fmin < fmax ≤ sfreq/2`；`window_s > 0`；各频段 low < high；`peak_threshold ≥ 0`；`max_n_peaks ≥ 1`；`peak_width_limits` low < high；`alpha_peak_search` low < high 且落在 `[fmin, fmax]` |
 | S13 `erp.run` | `min_trials ≥ 1`；`baseline[0] < baseline[1]`；`peak_search_window[0] < peak_search_window[1]`；基线窗超出数据范围仍按既有降级规则处理，不抛错 |
 
@@ -249,8 +273,10 @@ UI 专家模式须给 `number_input` 设置合理 min/max（与上表一致）�
 | gamma | 30–40 | **OI-03 已裁决（用户 2026-11-26）：gamma 定义为 30–40 Hz**。受 40 Hz 低通截断，报告必须注明截断，不得声称完整 gamma |
 
 - 输出：PSD 矩阵、绝对功率（频段内 PSD 梯形积分，报告用 µV²）、相对功率、频段拓扑图。
+- **通道对齐（用户 2026-11-28 真实 BDF/BrainVision 越界）**：S12 先固定 `picks = mne.pick_types(data.info, eeg=True, exclude="bads")`，PSD 计算必须显式传入该 picks；`ch_names`、频段功率、1/f 拟合、alpha 峰、拓扑图、报告逐通道表、S12 `metrics_after` 全部使用同一 picks，长度必须一致。若存在未插值或仍被标记的坏道，必须写入 `excluded_bads`（通道名列表）与 `n_excluded_bads`，reason 注明「N 个坏道未参与频谱」；不得用全部 EEG 通道名去索引排除坏道后的 PSD。无可用 picks 时按既有「无可用 EEG 通道」降级，不崩溃。
 - **相对功率分母口径（阶段 2 实测确定）**：分母 = **五频段绝对功率之和**，不是 1–40 Hz 全积分。原因：频率栅格未必与频段边界对齐（如 Epochs 短窗导致 n_fft 受限、分辨率约 1 Hz），相邻频段掩码之间会留下未被任何频段覆盖的缝隙，用全积分作分母会使相对功率之和显著小于 1（实测约 0.81）。改用五频段之和后恒等于 1。
 - **空 Epochs 健壮性**：分段后无保留 epoch 时，频谱步骤 `status=degraded`，M-PSD-01/02 标不可用，不得崩溃（阶段 2 半合成验证实测触发并修复）。
+- **零功率/全平坦（审查 03 M4）**：五频段绝对功率之和 ≤ 0（或 PSD 无正值）时，相对功率数学上未定义，**不得用 0.0 填充**；逐通道 `band_power_relative` 标为 `None`/不可用，S12 `status=degraded`，reason 注明「五频段总功率为 0，相对功率不可用」。报告频段表显示「不可用」，不得显示 `0.00%`。
 - 谱参数化：**改用 `fooof==1.1.1`（稳定版），不再用 specparam**（OI-08 已裁决，用户 2026-11-26）。
   - 裁决依据：PyPI 上 specparam 只有 2.0.0rc0–rc7 预发布版，无稳定版；fooof 1.1.1 是稳定版、纯 Python wheel、依赖仅 numpy + scipy>=0.19（已满足）。
   - **实测确认（2026-11-27 复算持久化）**：fooof 1.1.1 在 EEGLAB 前 30 s、跨通道平均 PSD 上跑通，`FOOOF.fit` 得 r²=0.9850、error=0.0668、exponent=1.651、检出 6 个峰。证据：`outputs/calibration_stage1.json#fooof_example`。2026-11-26 曾记录 r²=0.9842 / error=0.0682 / exponent=1.656，该组数值未持久化且当前代码无法精确复算，**已由持久化值取代**。
@@ -260,14 +286,16 @@ UI 专家模式须给 `number_input` 设置合理 min/max（与上表一致）�
 - 拓扑图需电极位置；缺失 → 降级为不可用并说明，功率表仍输出。
 - **已分段输入的截断状态（审查 01 L10）**：`meta.is_epoched=true` 的输入未由本工具滤波，**不得用 config 的 h_freq 推断截断**；`truncated_bands=None`、`truncation_status="unknown"`，reason 与报告注明「输入已分段，未由本工具滤波，截断状态未知」。由本工具从 Raw 分段得到的 Epochs（`meta.is_epoched=false`）仍按 config 低通判断截断。
 - 指标：`M-PSD-01` 1/f 拟合优度、`M-PSD-02` 谱峰是否清晰。
-- **S12 步骤记录数值（审查 02 批次 3 打底）**：`metrics_after` 必须写入 `band_power_absolute_uv2`（五频段逐通道，µV²）、`band_power_relative`（五频段逐通道）、`aperiodic_fit`（逐通道 r² / exponent / error / peaks）、`alpha_peaks`、`bands`，使报告数值可从步骤记录复核；不可用时写空结构而非缺省。
+- **S12 步骤记录数值（审查 02 批次 3 打底）**：`metrics_after` 必须写入 `band_power_absolute_uv2`（五频段逐通道，µV²）、`band_power_relative`（五频段逐通道；零功率通道写 `None`）、`aperiodic_fit`（逐通道 r² / exponent / error / peaks）、`alpha_peaks`、`bands`，使报告数值可从步骤记录复核；不可用时写空结构或显式 `None`，不得用 0 填充相对功率。
 - 频段定义必须写入报告（FR-04 验收硬要求）。
 
 ---
 
 ## 5. ERP 分析（FR-05）
 
+- **无可用 EEG 通道（审查 03 S1）**：ERP 分半信度/SME 在排除坏道后无 EEG 通道时返回 `None`，不调用 `get_data(picks="eeg")` 崩溃；结果按不可用降级。
 - 按条件平均：`erp.event_id` 映射事件类型到条件；未映射的事件不参与平均并记录。
+- **空条件（用户 2026-11-28 实测）**：`len(epochs[cond]) == 0` 时不得调用 `average()`；该条件在 `per_condition` 写 `n_trials=0`、`M-ERP-01/02=None`、`peaks=[]`，并在 S13 记录 `empty_conditions`；其他条件正常计算，整体 `status="degraded"`。报告 ERP 图跳过空条件。
 - 基线校正：`erp.baseline`（占位 [-0.2, 0.0] s）。**基线来源由 pipeline 显式传递（审查 02 M5）**：
   - **Raw 输入**：S11 已按 `preprocess.epoch.baseline` 施加，S11 记录 `baseline_source="tool_applied"`、`baseline_applied_by_tool=true` 与实际窗口；S13 接收该上下文，写同样来源并注明「S11 已施加，未重复施加」。
   - **已分段输入且无基线标记**：S13 按配置施加，写 `baseline_source="tool_applied"`、`baseline_applied_by_tool=true`。
@@ -288,7 +316,7 @@ UI 专家模式须给 `number_input` 设置合理 min/max（与上表一致）�
 
 ## 6. 配置 schema（`config/default.yaml`）
 
-顶层键：`meta`（config_version, seed）、`io`、`healthcheck`、`preprocess`（notch / bandpass / bads / rereference / ica / epoch）、`spectrum`（bands, `spectral_param`）、`erp`、`metrics`（阈值表）、`interpret`、`dl`、`repro`。
+顶层键：`meta`（config_version, seed）、`io`、`performance`（NFR-01 验收上限）、`healthcheck`、`preprocess`（notch / bandpass / bads / rereference / ica / epoch）、`spectrum`（bands, `spectral_param`）、`erp`、`metrics`（阈值表）、`interpret`、`dl`、`repro`。
 
 约束：
 - 代码中不得出现魔法数字；所有阈值从配置读取（P2）。
@@ -399,3 +427,10 @@ UI 专家模式须给 `number_input` 设置合理 min/max（与上表一致）�
 | 2026-11-27 | v2.14 | 审查 02 批次 4 M10：S06 补 `preprocess.bads.interpolate_method`（spline/MNE，默认 spline）与非法值校验；§3.9 表同步 | 专家模式缺插值方法控件；config 与步骤参数未含方法 | §3.3/3.9、config、UI；默认值 spline，现有结果不变 |
 | 2026-11-27 | v2.15 | 审查 02 批次 5（L3）：头部版本号由 v2.13 同步到当前变更记录版本 v2.15（v2.14 内容变更见上一条） | 文档状态漂移清理；无规范内容变更 | 仅头部版本号；无阈值/代码变更 |
 | 2026-11-27 | v2.16 | 审查 02 复核 M2/M12：§0 增加 StepRecord 深拷贝快照约束（切断与 analysis 的共享引用）；§2 登记已分段 M-HC-04 报告注记的回归测试名 | 复核发现原地篡改 analysis 会同步改写来源记录，交叉校验失效；规范注记未落地且无测试 | §0、§2；**无阈值/算法变更** |
+| 2026-11-27 | v2.17 | 阶段 4：§6 顶层配置补 `performance.max_runtime_s`（NFR-01 验收上限，实测约 13.3 s（两轮 13.33 / 13.81 s），上限 120 s） | 性能阈值从测试硬编码移入配置，避免魔法数字 | §6、config；无算法/阈值取值变更 |
+| 2026-11-28 | v2.18 | 审查 03 批次 1（M4/S1）：§4 明确零功率/全平坦时相对功率标不可用、S12 degraded、报告显示「不可用」；§0 明确报告生成异常统一转 `ReportError` | 审查 03 S1/M4 实测：平坦/全坏/全拒时解读引用不存在频段路径，报告与 UI 崩溃；零功率被静默填 0.0% | §0、§4；**无阈值/算法变更** |
+| 2026-11-28 | v2.19 | 审查 03 S1 单通道全平坦补丁：§5 明确无可用 EEG 通道时 ERP 分半信度/SME 返回 None，不崩溃 | 单通道全平坦输入在 `get_data(picks="eeg")` 抛 ValueError，阻断报告 | §5；无阈值/算法变更 |
+| 2026-11-28 | v2.20 | §3.6 新增同采样点重复事件规则：默认 `event_repeated="drop"`，保留首个、丢弃后续；`n_repeated_events`/`n_repeated_event_samples`/`repeated_event_labels` 检测字段，drop 时写 `n_repeated_events_dropped` 并在 S11 reason/status 显式说明；merge/error 行为与空 event_id 安全过滤；§3.9 补齐合法值校验 | 用户真实上传数据时 MNE 抛 `Event time samples were not unique`，阻断分段；不得静默丢弃或把原生异常抛给界面 | §3.6、§3.9、config、UI 专家控件、S11 记录与报告标签；**不修改 250 µV 校准值或历史验证数值** |
+| 2026-11-28 | v2.21 | §3.6/§5 新增空 Epochs 与单条件空规则：整体为空时 S11 degraded、M-EPO-01=0.0、完整 M-EPO-02、拒绝原因图与中文建议；单条件为空时 S11 标 empty_conditions、S13/报告跳过 average 并写 n_trials=0 | 用户外部 Practice 数据中的 `empty`/`[]` 条件在起点被 NO_DATA 丢弃，S13 对空条件调用 `subset.average()` 崩溃；S11 本身仍有 196–200 个 epoch | §3.6、§5；**不修改 250 µV 或历史验证数值** |
+| 2026-11-28 | v2.22 | §1.1 扩展 EDF/BDF/SET/BrainVision/FIF/GDF/CNT；补 BDF Status/STIM 事件回退、BrainVision .eeg 自动切换/缺伴随文件提示、多主文件优先级与 manifest 多伴随文件规则 | 用户要求支持常见脑电格式并避免事件静默丢失 | §1.1、S01 读取层、UI 上传与复现包；**不修改算法与阈值** |
+| 2026-11-28 | v2.23 | 新增 §0.1 通道索引契约；§4 明确 S12 PSD/names/频段/1/f/拓扑/报告统一使用 `pick_types(..., exclude="bads")` 的同一 picks，残留坏道写入 `excluded_bads`/`n_excluded_bads`；前后对比按公共通道名对齐 | 用户真实 BrainVision/BDF 触发 `index 63/62 out of bounds`；复现为 S12 `compute_psd(picks="eeg")` 默认排除坏道、`eeg_names` 仍含坏道，`psd_eeg[index]` 越界 | §0.1、§4、S12 记录、报告/UI 通道表、对比图；**不修改 250 µV、指标算法或历史验证数值** |

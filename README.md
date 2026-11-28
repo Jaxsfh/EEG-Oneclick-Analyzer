@@ -1,11 +1,12 @@
 # EEG 一键分析助手
 
-上传 EDF 或 SET 脑电文件，一键完成预处理、频谱和 ERP 分析，导出带解读的报告和可复现包。纯软件网页工具，不涉及硬件采集，不用于临床判断。
+上传 EDF、BDF、SET、BrainVision（.vhdr）、FIF、GDF 或 CNT 脑电文件，一键完成预处理、频谱和 ERP 分析，导出带解读的报告和可复现包。纯软件网页工具，不涉及硬件采集，不用于临床判断。
 
-> **当前状态：阶段 0–3 已完成自检，待独立会话复核（规范与骨架、流水线、频谱/ERP/18 项指标、界面、报告、解读、复现包）；阶段 4–5 未实现。**
-> 已可用：EDF/SET 读取、数据体检、陷波/带通/坏道插值/重参考/ICA/分段、频谱与五频段功率、ERP、质量指标与红黄绿评级、Streamlit 界面、HTML/PDF 报告、**24 条已实现规则解读**（规则表共 26 条，另有 2 条阶段 5 占位 R-DL-01/02 未实现）、复现包。
-> **未实现**：FR-11 完整验收与 NFR-01~04（阶段 4）、FR-12 两方法并列对照、FR-13 去噪（阶段 5）。FR-12 的默认 ICLabel 路径、权重 SHA256 与降级边界已落地；NFR-02 的界面流程已通过 AppTest 旁证，正式验收仍在阶段 4。
-> 当前全量测试 **249 项通过，0 失败 0 跳过**（2026-11-27，显式取消 `OPENBLAS_NUM_THREADS` 的默认环境；含隔离目录干净环境复现测试）。
+> **当前状态：v1.0（阶段 0–4）已签字封版，可作为纯软件 EEG 一键分析工具交付使用；阶段 5（FR-12 并列对照 / FR-13 深度学习去噪）按可选规划暂缓。**
+> 已可用：EDF/BDF/SET/BrainVision/FIF/GDF/CNT 读取、数据体检、陷波/带通/坏道插值/重参考/ICA/分段（同采样点重复事件默认 drop/merge 显式记录）、频谱与五频段功率、ERP、质量指标与红黄绿评级、Streamlit 宽屏界面（全量数据标签页、200 DPI 全宽图/高清 PNG、全通道分页/时间段交互）、HTML/PDF 报告（逐通道/全部峰值明细、本地灯箱）、**24 条已实现规则解读**（规则表共 26 条，另有 2 条阶段 5 占位 R-DL-01/02 未实现）、复现包；FR-11 异常提示与 NFR-01~04 已验证。
+> **未实现**：FR-12 两方法并列对照、FR-13 去噪（阶段 5，暂缓）；FR-11 的 200 MB 上限仍为占位、读取超时未实现。FR-12 的默认 ICLabel 路径、权重 SHA256 与降级边界已落地。
+> 工程审计留痕：`docs/reviews/` 仅本地保留，不纳入 Git 仓库。
+> 当前全量测试 **299 项通过，0 失败 0 跳过**（2026-11-28；`pytest -q`，372.92 s；含多格式读取、多伴随复现、全量 UI/报告、多通道绘图与坏道 PSD 对齐回归）。非慢速回归 **295 passed, 4 deselected**（`pytest -m "not slow" -q`，298.99 s）。NFR-01 在 200 DPI + 多通道时域图版本单独复测 **14.96 s**。
 
 ---
 
@@ -85,14 +86,21 @@ python -m venv .venv
 
 ### 3.4 启动界面
 
+实验室同学可直接双击 `1_首次安装环境.bat` 安装，再双击 `2_启动脑电分析工作台.bat` 启动；详见 `同学试用指南.md`。命令行方式：
+
 ```bash
 .venv/Scripts/python.exe -m streamlit run src/ui/app.py
+# 或先激活 .venv，再运行：
+streamlit run src/ui/app.py
 ```
 
-上传 EDF/SET（SET 需同时上传 .fdt）→ 一键分析 → 体检概览/质量评级 →
+上传 EDF/BDF/SET（配 .fdt）/BrainVision（.vhdr + .eeg + 可选 .vmrk）/FIF/GDF/CNT
+→ 一键分析 → 体检概览/质量评级 →
 两个开关控制「每一步结果」与「执行步骤」→ 下载 HTML/PDF 报告与复现包。
-初学者档隐藏参数；专家档按 S03–S13 折叠区可改陷波/带通/坏道/插值/重参考/ICA/ICLabel/分段/频谱/ERP 全部参数（10 组 39 个控件）并重跑。
-每步结果展示真实图表（坏道 z/相关、ICA 地形图、分类概率、分段统计、PSD/频段功率、ERP 波形等）；非法参数以中文错误提示，不显示 traceback。
+初学者档隐藏参数；专家档按 S03–S13 折叠区可改陷波/带通/坏道/插值/重参考/ICA/ICLabel/分段/频谱/ERP 全部参数（10 组 40 个控件）并重跑。
+每步结果展示真实图表（坏道 z/相关、ICA 地形图、分类概率、分段统计、PSD/频段功率、ERP 波形等）；多通道时域图按全脑区均匀抽样并标注通道名，UI 可展开全部通道/指定时间段。非法参数以中文错误提示，不显示 traceback。
+
+**支持的上传格式**：`.edf`、`.bdf`、`.set`（配 `.fdt`）、BrainVision `.vhdr`（配 `.eeg` 与可选 `.vmrk`）、`.fif`（连续/已分段）、`.gdf`、`.cnt`。`.eeg` 必须与同名 `.vhdr` 一起上传；孤立 `.fdt/.vmrk/.eeg` 会给出补传提示。
 
 也可用 Python API：
 
@@ -102,11 +110,19 @@ result = run_pipeline("data/raw/eeglab_sample/eeglab_data.set", figures_dir="out
 print(result.analysis["metrics"]["rating_counts"])
 ```
 
-生成两份示例报告（EDF 与 SET）与复现包：
+生成两份示例报告（EDF 与 SET）、无事件路径报告与一个复现包示例：
 
 ```bash
-.venv/Scripts/python.exe scripts/demo_stage3.py   # 产物在 outputs/demo/（不入库）
+.venv/Scripts/python.exe scripts/demo_stage4.py
+# 产物在 outputs/demo/stage4/（不入库）：
+#   eeglab_set_report.html/pdf      SET，有事件
+#   physionet_edf_report.html/pdf   EDF，有事件
+#   physionet_no_events_report.html/pdf  EDF，无事件（S11/S13 skipped）
+#   repro_example.zip               复现包示例
+#   summary.json                    事件数、S11/S13 状态、字节数与耗时
 ```
+
+阶段 4 实测：典型 64 通道、186 s 拼接数据默认流程（含图表）约 13.3 s（两轮 13.33 / 13.81 s）；v1.0 前 200 DPI + 多通道时域图版本复测 **13.92 s**；2026-11-28 坏道 PSD 对齐修复后复测 **14.96 s**，均远低于 120 s。无事件输入正常生成报告并注明 ERP 未执行。
 
 ## 4. 目录结构
 
@@ -121,11 +137,11 @@ specs/                  规范文档集（唯一事实来源）
   06-deep-learning.md   ICLabel 与去噪增强模块
   traceability.md       追溯矩阵（需求→规范→测试→模块，无空行）
   open-issues.md        计划书矛盾/缺漏/不可行清单（28 项）
-config/default.yaml     全部参数与阈值（逐项校准标记；除 reject 外均为占位）
+config/default.yaml     全部参数与阈值（逐项校准标记；仅 reject 与 performance.max_runtime_s 已实测，其余指标阈值为占位）
 src/                    实现（core / reading / healthcheck / preprocess /
                         analysis / metrics / interpret / export / ui / dl）
 tests/                  测试，用例名带需求编号
-scripts/                测试数据获取与校验
+scripts/                测试数据获取与校验、阶段 3/4 示例生成
 data/raw/               数据缓存（不入库）
 plan.md                 骨架落地后的实际技术决策与已验证事实
 tasks.md                阶段 0~5 任务清单
@@ -158,6 +174,18 @@ requirements.lock.txt   精确版本锁定（94 个第三方包；不含本项�
 
 数据不入库。EEGdenoiseNet（FR-13 去噪训练）留到阶段 5。
 
-## 7. 已知待决问题
+## 7. 已知局限与待决问题
 
-见 `specs/open-issues.md`（28 项）。OI-02（默认 ICLabel）、OI-11（PDF，xhtml2pdf 0.2.17）已处置；待裁决的主要是 OI-27（坏道 z 掩蔽效应）、OI-12（复现容差，当前 1e-6 占位）与 OI-06/14/15 等。
+- **不能用于临床判断**：解读只做描述性陈述，不推断认知或临床状态。
+- **半合成验收未全部达标**：V-02/03/04 未达标，主因为坏道 z 分数掩蔽导致漏检（OI-27 待裁决）；未为达标调阈值。
+- **阈值仍多为占位**：除 `reject_peak_to_peak_uv`（6 被试校准）与 `performance.max_runtime_s`（演示机实测）外，质量指标阈值为占位、未校准。
+- **复现容差**：1e-6 仍为 OI-12 占位；跨平台一致性未验证。
+- **输入限制**：200 MB 上限为 OI-13 占位；读取超时未实现。
+- **GDF/CNT 格式验证范围**：读取接口已接入 MNE 1.13.2；由于 MNE 无 GDF/CNT 写出器，自动化测试用注入 Raw 验证分发与全流程接线，未在本仓库真实 GDF/CNT 文件上做格式解码验证。
+- **无事件/已分段输入**：S11 分段与 S13 ERP 会跳过，报告注明原因；无法评价其预处理质量。
+- **ERP 语义**：PhysioNet 运动想象事件非刺激锁定，ERP 解读按事件语义降级（OI-06 待裁决）。
+- **性能**：约 13.3 s（两轮 13.33 / 13.81 s）；2026-11-28 修复后复测 14.96 s。均为单机、单数据集实测；未做跨机器/跨平台性能保证。
+- **PDF**：xhtml2pdf + Windows SimHei 字体；非 Windows 环境可能需替换字体，HTML 仍可用。
+- **阶段 5 未实现**：FR-12 两方法并列对照、FR-13 去噪、R-DL-01/02；当前规则表 26 条中 24 条已实现。
+
+完整问题清单见 `specs/open-issues.md`（28 项）。OI-02（默认 ICLabel）、OI-11（PDF）已处置；OI-27、OI-12、OI-06、OI-13、OI-15 等仍需裁决或后续处理。

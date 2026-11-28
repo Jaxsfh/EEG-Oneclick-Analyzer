@@ -10,9 +10,220 @@ from __future__ import annotations
 
 from copy import deepcopy
 from dataclasses import dataclass, field
+import math
+from pathlib import Path
 from typing import Any
 
 from core.config import get
+from reading.loader import InputError
+
+SPECTRUM_BANDS = ("delta", "theta", "alpha", "beta", "gamma")
+UPLOAD_TYPES = (
+    "edf", "bdf", "set", "fdt", "vhdr", "vmrk", "eeg", "gdf", "fif", "cnt",
+)
+_PRIMARY_SUFFIXES = (".vhdr", ".set", ".edf", ".bdf", ".gdf", ".fif", ".cnt")
+
+
+def select_upload_entry(paths: list[Path]) -> Path:
+    """从一批上传文件识别唯一主入口，并校验 BrainVision/EEGLAB 配套文件提示。"""
+    files = [Path(path) for path in paths]
+    primaries = [path for path in files if path.suffix.lower() in _PRIMARY_SUFFIXES]
+    if len(primaries) > 1:
+        names = "、".join(path.name for path in primaries)
+        raise InputError(
+            f"检测到多个主文件：{names}。一次只能分析一个主文件，请只保留一个。"
+        )
+    if primaries:
+        entry = primaries[0]
+        if entry.suffix.lower() == ".vhdr" and not entry.with_suffix(".eeg").is_file():
+            raise InputError(
+                f"BrainVision 缺少数据文件 {entry.with_suffix('.eeg').name}。"
+                "请同时上传同名 .vhdr、.eeg 与可选 .vmrk 文件。"
+            )
+        return entry
+    suffixes = {path.suffix.lower() for path in files}
+    if ".eeg" in suffixes:
+        raise InputError(
+            "BrainVision 的 .eeg 文件不含头信息，请同时上传对应的 .vhdr 与 .vmrk 文件；"
+            "若为其他设备专有 .eeg 格式，请先导出为 EDF/BDF/SET。"
+        )
+    if ".fdt" in suffixes:
+        raise InputError("检测到孤立的 .fdt 文件，请同时上传同名的 .set 与 .fdt。")
+    if ".vmrk" in suffixes:
+        raise InputError(
+            "检测到孤立的 .vmrk 文件，请同时上传同名的 .vhdr、.eeg 与 .vmrk。"
+        )
+    raise InputError(
+        "未找到可分析的主文件。请上传 EDF、BDF、SET、BrainVision（.vhdr）、FIF、GDF 或 CNT 文件。"
+    )
+
+
+def _finite(value: Any) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    number = float(value)
+    return number if math.isfinite(number) else None
+
+
+def _number_text(value: Any, digits: int = 4, suffix: str = "") -> str:
+    number = _finite(value)
+    return f"{number:.{digits}f}{suffix}" if number is not None else "不可用"
+
+
+def spectrum_band_rows(spectrum: dict[str, Any]) -> list[dict[str, str]]:
+    bands = spectrum.get("bands") or {}
+    absolute = spectrum.get("band_power_absolute_uv2") or {}
+    relative = spectrum.get("band_power_relative") or {}
+    rows = []
+    for band in SPECTRUM_BANDS:
+        abs_values = [v for v in (absolute.get(band) or []) if _finite(v) is not None]
+        rel_values = [v for v in (relative.get(band) or []) if _finite(v) is not None]
+        low, high = (bands.get(band) or ["?", "?"])[:2]
+        rows.append({
+            "频段": band,
+            "范围": f"{low}–{high} Hz",
+            "平均绝对功率 (µV²)": (
+                _number_text(sum(abs_values) / len(abs_values), 4)
+                if abs_values else "不可用"
+            ),
+            "平均相对功率 (%)": (
+                _number_text(sum(rel_values) / len(rel_values) * 100, 2, "%")
+                if rel_values else "不可用"
+            ),
+        })
+    return rows
+
+
+def spectrum_channel_rows(
+    spectrum: dict[str, Any], *, relative: bool
+) -> list[dict[str, str]]:
+    names = spectrum.get("ch_names") or []
+    values = spectrum.get(
+        "band_power_relative" if relative else "band_power_absolute_uv2"
+    ) or {}
+    rows = []
+    for index, name in enumerate(names):
+        row = {"通道": name}
+        for band in SPECTRUM_BANDS:
+            series = values.get(band) or []
+            value = series[index] if index < len(series) else None
+            row[f"{band} {'相对' if relative else '绝对'}功率{' (%)' if relative else ' (µV²)'}"] = (
+                _number_text(float(value) * 100, 2, "%")
+                if relative and _finite(value) is not None
+                else _number_text(value, 4)
+            )
+        rows.append(row)
+    return rows
+
+
+def spectrum_fit_rows(spectrum: dict[str, Any]) -> list[dict[str, str]]:
+    rows = []
+    for fit in spectrum.get("aperiodic_fit") or []:
+        available = bool(fit.get("available"))
+        rows.append({
+            "通道": fit.get("channel", "未知"),
+            "可用": "是" if available else "否",
+            "offset": _number_text(fit.get("offset"), 4) if available else "不可用",
+            "exponent": _number_text(fit.get("exponent"), 3) if available else "不可用",
+            "R²": _number_text(fit.get("r_squared"), 4) if available else "不可用",
+            "error": _number_text(fit.get("error"), 4) if available else "不可用",
+            "峰数": str(len(fit.get("peaks") or [])) if available else "不可用",
+            "不可用原因": "" if available else (fit.get("reason") or "该通道拟合不可用"),
+        })
+    return rows
+
+
+def _erp_warning(
+    n_trials: Any, reliability: Any, sme: Any, min_trials: int,
+    reliability_limit: float, sme_limit: float,
+) -> str:
+    if n_trials == 0:
+        return "无保留 epoch，不予解读"
+    if n_trials is not None and n_trials < min_trials:
+        return "数据不足，不予解读"
+    if reliability is None or sme is None:
+        return "指标不可用，不予解读"
+    if reliability < reliability_limit:
+        return "信度不足，仅供参考"
+    if sme > sme_limit:
+        return "测量误差过高，不予解读"
+    return ""
+
+
+def erp_condition_rows(erp: dict[str, Any], config: dict[str, Any]) -> list[dict[str, str]]:
+    per_condition = erp.get("per_condition") or {}
+    min_trials = int(erp.get("min_trials", 0))
+    rel_spec = get(config, "metrics.thresholds.M-ERP-01")
+    sme_spec = get(config, "metrics.thresholds.M-ERP-02")
+    rows = []
+    for condition, data in (erp.get("conditions") or {}).items():
+        record = per_condition.get(condition) or data
+        n_trials = record.get("n_trials")
+        reliability = record.get("M-ERP-01")
+        sme = record.get("M-ERP-02")
+        warning = _erp_warning(
+            n_trials, reliability, sme, min_trials,
+            float(rel_spec["yellow"]), float(sme_spec["yellow"]),
+        )
+        rows.append({
+            "条件": condition,
+            "trial 数": "不可用" if n_trials is None else str(int(n_trials)),
+            "分半信度": _number_text(reliability, 4),
+            "SME (µV)": _number_text(sme, 4),
+            "达到最小 trial": "是" if record.get("meets_min_trials") else "否",
+            "空条件": "是" if record.get("empty_condition") else "否",
+            "解读状态": warning or "可解读",
+        })
+    return rows
+
+
+def erp_peak_rows(erp: dict[str, Any], config: dict[str, Any]) -> list[dict[str, str]]:
+    per_condition = erp.get("per_condition") or {}
+    min_trials = int(erp.get("min_trials", 0))
+    rel_spec = get(config, "metrics.thresholds.M-ERP-01")
+    sme_spec = get(config, "metrics.thresholds.M-ERP-02")
+    rows = []
+    for condition, data in (erp.get("conditions") or {}).items():
+        record = per_condition.get(condition) or data
+        warning = _erp_warning(
+            record.get("n_trials"), record.get("M-ERP-01"), record.get("M-ERP-02"),
+            min_trials, float(rel_spec["yellow"]), float(sme_spec["yellow"]),
+        )
+        note = "（信度不足，仅供参考）" if warning == "信度不足，仅供参考" else ""
+        for peak in record.get("peaks") or []:
+            rows.append({
+                "条件": condition,
+                "通道": peak.get("channel", ""),
+                "幅度 (µV)": _number_text(peak.get("peak_amplitude_uv"), 2),
+                "潜伏期 (ms)": _number_text(peak.get("peak_latency_ms"), 1),
+                "极性": peak.get("polarity", ""),
+                "备注": note,
+            })
+    return rows
+
+
+def interpretation_rows(items: list[Any]) -> list[dict[str, Any]]:
+    rows = []
+    for item in items:
+        evidence = "; ".join(
+            f"{entry['metric_id']}.{entry['field']}={_number_text(entry['value'], 4)}"
+            for entry in item.evidence
+        )
+        rows.append({
+            "规则编号": item.rule_id,
+            "类型": "拒绝解读" if item.is_refusal else "描述性解读",
+            "文本": item.text,
+            "证据": evidence,
+        })
+    return rows
+
+
+def limitation_rows(items: list[Any]) -> list[dict[str, Any]]:
+    return [
+        {"规则编号": item.rule_id, "局限性说明": item.text}
+        for item in items if item.rule_id.startswith("R-LIM-")
+    ]
+
 
 PARAM_GROUPS = (
     {
@@ -97,6 +308,8 @@ PARAM_GROUPS = (
              "min": -2.0, "max": 5.0, "step": 0.1, "step_id": "S11_epoch"},
             {"key": "preprocess.epoch.reject_peak_to_peak_uv", "label": "峰峰值拒绝阈值 (µV)",
              "kind": "float", "min": 0.0, "max": 1000.0, "step": 10.0, "step_id": "S11_epoch"},
+            {"key": "preprocess.epoch.event_repeated", "label": "同采样点重复事件策略（drop 保留首个 / merge 合并 / error 报错）",
+             "kind": "choice", "options": ["drop", "merge", "error"], "step_id": "S11_epoch"},
         ),
     },
     {
@@ -175,10 +388,12 @@ def build_view(
     show_log: bool,
     mode: str,
     config: dict[str, Any] | None = None,
+    records: list[Any] | None = None,
 ) -> ViewModel:
+    selected_records = records if records is not None else result.records
     sections: list[StepSection] = []
     if show_steps:
-        for record in result.records:
+        for record in selected_records:
             sections.append(StepSection(
                 step_id=record.step_id,
                 name=record.name,
@@ -193,9 +408,11 @@ def build_view(
                 "step_id": record.step_id,
                 "name": record.name,
                 "params": record.params,
+                "metrics_before": record.metrics_before,
+                "metrics_after": record.metrics_after,
                 "reason": record.reason,
             }
-            for record in result.records
+            for record in selected_records
         ]
     controls = build_param_controls(config if config is not None else result.config_snapshot, mode)
     return ViewModel(step_sections=sections, log_rows=log_rows, param_controls=controls)

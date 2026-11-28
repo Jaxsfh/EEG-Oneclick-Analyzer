@@ -141,6 +141,17 @@ def test_fr10_manifest_dl_weights_not_used(real_epoched_set, default_config, tmp
     assert "ICA" in weights["reason"] or "分段" in weights["reason"]
 
 
+def test_fr10_manifest_software_identity(repro_setup):
+    """审查 03 L4：manifest.software 记录项目版本与 git commit（或 unknown）。"""
+    _, bundle, _ = repro_setup
+    with zipfile.ZipFile(bundle) as archive:
+        software = json.loads(archive.read("manifest.json"))["software"]
+    assert software["project_version"] == "0.0.0"
+    assert software["git_commit"] == "unknown" or re.fullmatch(
+        r"[0-9a-f]{40}", software["git_commit"]
+    )
+
+
 def test_fr10_input_hash_recorded(repro_setup, short_edf):
     _, bundle, _ = repro_setup
     with zipfile.ZipFile(bundle) as archive:

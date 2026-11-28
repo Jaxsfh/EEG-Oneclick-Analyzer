@@ -359,12 +359,18 @@ def _rule_psd(facts: Facts) -> list[Interpretation]:
             ],
         ))
     else:
-        items.append(Interpretation(
-            "R-PSD-03", "部分频段功率不可用，不提供完整频段功率解读。",
+        reason = record.reason if record is not None else "无频谱步骤记录"
+        evidence = (
             [
-                _ev(f"spectrum.band_power_relative.{band}", "mean", means[band])
-                for band in bands
-            ], True,
+                _ev("record.S12_spectrum.status", "value", record.status),
+                _ev("record.S12_spectrum.reason", "value", record.reason),
+            ]
+            if record is not None else []
+        )
+        items.append(Interpretation(
+            "R-PSD-03",
+            f"频段相对功率不可用，不提供完整频段功率解读：{reason}",
+            evidence, True,
         ))
     return items
 
@@ -495,10 +501,14 @@ def _rule_limitations(facts: Facts) -> list[Interpretation]:
             "R-LIM-04", "电极位置信息缺失，拓扑图与空间插值不可用，已按降级策略处理。",
             [_ev("meta.montage_available", "value", False)],
         ))
-    if bool(get(facts.config, "dl.denoise.enabled")):
+    denoise_record = facts.record("S18_denoise")
+    if denoise_record is not None and denoise_record.status in ("ok", "degraded"):
         items.append(Interpretation(
             "R-LIM-05", "深度学习模块仅在半合成基准上验证，对真实数据的泛化能力未知。",
-            [_ev("config.dl.denoise.enabled", "value", True)],
+            [
+                _ev("record.S18_denoise.status", "value", denoise_record.status),
+                _ev("record.S18_denoise.reason", "value", denoise_record.reason),
+            ],
         ))
     if facts.meta.get("is_epoched"):
         items.append(Interpretation(

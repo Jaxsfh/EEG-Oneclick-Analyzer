@@ -41,12 +41,14 @@ def validate_input(path: str | Path, config: dict[str, Any]) -> Path:
     if not file_path.exists():
         raise InputError(f"文件不存在：{file_path}。请确认路径后重试。")
     if not file_path.is_file():
-        raise InputError(f"路径不是文件：{file_path}。请上传单个 EDF 或 SET 文件。")
+        raise InputError(
+            f"路径不是文件：{file_path}。请上传一个主数据文件（EDF/BDF/SET/BrainVision/FIF/GDF/CNT）。"
+        )
     suffix = file_path.suffix.lower()
     if suffix not in allowed:
         raise InputError(
             f"不支持的格式「{suffix or '无扩展名'}」。当前支持：{', '.join(allowed)}。"
-            "其他格式（BDF、BrainVision 等）尚未纳入范围。"
+            "请上传 EDF、BDF、SET、BrainVision（.vhdr）、FIF、GDF 或 CNT 文件。"
         )
     limit_mb = float(get(config, "io.max_file_size_mb"))
     size_mb = file_path.stat().st_size / (1024 * 1024)
@@ -60,19 +62,75 @@ def validate_input(path: str | Path, config: dict[str, Any]) -> Path:
     return file_path
 
 
-def _read_raw(file_path: Path, suffix: str) -> tuple[mne.io.BaseRaw | mne.BaseEpochs, str, bool]:
-    """返回 (数据对象, 实际使用的读取入口, 是否已分段)。"""
+def _read_raw(
+    file_path: Path, suffix: str
+) -> tuple[mne.io.BaseRaw | mne.BaseEpochs, str, bool, str]:
+    """返回 (数据对象, 实际读取入口, 是否已分段, 事件来源说明)。"""
     if suffix == ".edf":
         try:
-            return mne.io.read_raw_edf(file_path, preload=True, verbose="ERROR"), "read_raw_edf", False
+            raw = mne.io.read_raw_edf(file_path, preload=True, verbose="ERROR")
+            return raw, "read_raw_edf", False, ""
         except Exception as exc:
             raise InputError(
-                f"EDF 读取失败：{file_path.name}。文件可能损坏或不完整（{exc}）。"
+                f"EDF 读取失败：{file_path.name}。文件可能损坏或不完整。"
                 "请重新导出后重试。"
             ) from exc
+    if suffix == ".bdf":
+        try:
+            raw = mne.io.read_raw_bdf(file_path, preload=True, verbose="ERROR")
+        except Exception as exc:
+            raise InputError(
+                f"BDF 读取失败：{file_path.name}。文件可能损坏、不完整或不是 BDF 文件。"
+                "请重新导出后重试。"
+            ) from exc
+        raw, source = _ensure_bdf_events(raw)
+        return raw, "read_raw_bdf", False, source
+    if suffix == ".vhdr":
+        eeg_path = file_path.with_suffix(".eeg")
+        if not eeg_path.is_file():
+            raise InputError(
+                f"BrainVision 缺少数据文件 {eeg_path.name}。"
+                "请同时上传同名 .vhdr、.eeg 与可选的 .vmrk 文件。"
+            )
+        try:
+            raw = mne.io.read_raw_brainvision(file_path, preload=True, verbose="ERROR")
+        except Exception as exc:
+            raise InputError(
+                f"BrainVision 读取失败：{file_path.name}。请确认 .vhdr、.eeg 与 .vmrk 完整且相互匹配。"
+            ) from exc
+        return raw, "read_raw_brainvision", False, ""
+    if suffix == ".fif":
+        try:
+            raw = mne.io.read_raw_fif(file_path, preload=True, verbose="ERROR")
+            return raw, "read_raw_fif", False, ""
+        except Exception:
+            try:
+                epochs = mne.read_epochs(file_path, preload=True, verbose="ERROR")
+                return epochs, "read_epochs_fif", True, ""
+            except Exception as exc:
+                raise InputError(
+                    f"FIF 读取失败：{file_path.name}。文件可能损坏、不是 FIF，或缺少 split 文件。"
+                    "请确认文件完整后重试。"
+                ) from exc
+    if suffix in (".gdf", ".cnt"):
+        reader = mne.io.read_raw_gdf if suffix == ".gdf" else mne.io.read_raw_cnt
+        label = "GDF" if suffix == ".gdf" else "CNT"
+        try:
+            raw = reader(file_path, preload=True, verbose="ERROR")
+        except Exception as exc:
+            raise InputError(
+                f"{label} 读取失败：{file_path.name}。文件可能损坏或不是有效的 {label} 文件。"
+                "请重新导出后重试。"
+            ) from exc
+        return raw, f"read_raw_{suffix[1:]}", False, ""
+    if suffix != ".set":
+        raise InputError(
+            f"不支持的格式「{suffix or '无扩展名'}」。请上传 EDF、BDF、SET、"
+            "BrainVision（.vhdr）、FIF、GDF 或 CNT 文件。"
+        )
     try:
         raw = mne.io.read_raw_eeglab(file_path, preload=True, eog="auto", verbose="ERROR")
-        return raw, "read_raw_eeglab", False
+        return raw, "read_raw_eeglab", False, ""
     except Exception as raw_exc:
         if ".fdt" in str(raw_exc):
             raise InputError(
@@ -81,12 +139,43 @@ def _read_raw(file_path: Path, suffix: str) -> tuple[mne.io.BaseRaw | mne.BaseEp
             ) from raw_exc
         try:
             epochs = mne.read_epochs_eeglab(file_path, verbose="ERROR")
-            return epochs, "read_epochs_eeglab", True
+            return epochs, "read_epochs_eeglab", True, ""
         except Exception:
             raise InputError(
-                f"SET 读取失败：{file_path.name}。文件可能损坏、版本不兼容或缺少数据（{raw_exc}）。"
+                f"SET 读取失败：{file_path.name}。文件可能损坏、版本不兼容或缺少数据。"
                 "请确认 .set 与 .fdt 完整后重试。"
             ) from raw_exc
+
+
+def _ensure_bdf_events(raw: mne.io.BaseRaw) -> tuple[mne.io.BaseRaw, str]:
+    """BDF 的 annotation 为空时，从 Status/STIM 刺激通道提取事件。"""
+    descriptions = [] if raw.annotations is None else [
+        str(item["description"]) for item in raw.annotations
+    ]
+    if any(not description.startswith("BAD") for description in descriptions):
+        return raw, "annotation 事件"
+    candidates = [
+        name for name in raw.ch_names
+        if any(token in name.upper() for token in ("STATUS", "STIM", "TRIGGER"))
+        or name.upper().startswith("STI")
+    ]
+    for channel in candidates:
+        try:
+            events = mne.find_events(
+                raw, stim_channel=channel, shortest_event=1, verbose="ERROR"
+            )
+        except Exception:
+            continue
+        if len(events) == 0:
+            continue
+        sfreq = float(raw.info["sfreq"])
+        raw.set_annotations(mne.Annotations(
+            onset=events[:, 0] / sfreq,
+            duration=[0.0] * len(events),
+            description=[str(int(code)) for code in events[:, 2]],
+        ))
+        return raw, f"刺激通道 {channel}（{len(events)} 个事件）"
+    return raw, "未找到事件标注或可解析的刺激通道"
 
 
 def _identify_eog(raw: mne.io.BaseRaw, config: dict[str, Any]) -> list[str]:
@@ -100,9 +189,31 @@ def _identify_eog(raw: mne.io.BaseRaw, config: dict[str, Any]) -> list[str]:
 def load(path: str | Path, config: dict[str, Any], order: int = 1) -> tuple[Any, dict[str, Any], StepRecord]:
     """S01_read：读取 + 规范化 + 元信息。失败抛 InputError（可读消息）。"""
     with Timer() as timer:
-        file_path = validate_input(path, config)
+        requested_path = validate_input(path, config)
+        file_path = requested_path
         suffix = file_path.suffix.lower()
-        data, reader, is_epoched = _read_raw(file_path, suffix)
+        entry_switch = ""
+        if suffix == ".eeg":
+            header = file_path.with_suffix(".vhdr")
+            if not header.is_file():
+                raise InputError(
+                    "BrainVision 的 .eeg 文件不含头信息，请同时上传对应的 .vhdr 与 .vmrk 文件；"
+                    "若为其他设备专有 .eeg 格式，请先导出为 EDF/BDF/SET。"
+                )
+            entry_switch = (
+                f"已从单独的 {file_path.name} 自动切换到同名 {header.name} 读取。"
+            )
+            file_path = header
+            suffix = ".vhdr"
+        if suffix == ".fdt":
+            raise InputError(
+                "不能单独读取 .fdt 文件；请同时上传同名的 .set 与 .fdt。"
+            )
+        if suffix == ".vmrk":
+            raise InputError(
+                "不能单独读取 BrainVision .vmrk 标记文件；请同时上传同名的 .vhdr 与 .eeg。"
+            )
+        data, reader, is_epoched, event_source = _read_raw(file_path, suffix)
 
         mapping: dict[str, str] = {}
         unmatched: list[str] = []
@@ -168,6 +279,9 @@ def load(path: str | Path, config: dict[str, Any], order: int = 1) -> tuple[Any,
             "format": suffix.lstrip("."),
             "reader_used": reader,
             "path": str(file_path),
+            "requested_path": str(requested_path),
+            "entry_switch": entry_switch,
+            "event_source": event_source,
             "n_channels": n_channels,
             "sfreq": sfreq,
             "duration_s": duration_s,
@@ -188,6 +302,12 @@ def load(path: str | Path, config: dict[str, Any], order: int = 1) -> tuple[Any,
                 f"通道名规范化后仍有 {len(unmatched)} 个通道未匹配标准电极位置；"
                 f"montage_available={montage_available}。拓扑图与空间插值将按降级策略处理。"
             )
+        notes = [note for note in (
+            entry_switch,
+            f"事件来源：{event_source}" if event_source else "",
+        ) if note]
+        if notes:
+            reason += " " + " ".join(notes)
         record = StepRecord(
             step_id="S01_read",
             order=order,
@@ -198,6 +318,9 @@ def load(path: str | Path, config: dict[str, Any], order: int = 1) -> tuple[Any,
                 "allowed_extensions": get(config, "io.allowed_extensions"),
                 "max_file_size_mb": get(config, "io.max_file_size_mb"),
                 "eog_detection": "auto",
+                "requested_path": requested_path.name,
+                "entry_switch": entry_switch,
+                "event_source": event_source,
             },
             status=status,
             reason=reason,

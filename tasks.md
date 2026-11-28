@@ -1,6 +1,6 @@
 # 任务清单
 
-版本 v1.8 ｜ 日期 2026-11-27 ｜ 来源：计划书 v0.2 第 7 节 ｜ 规则：每完成一项立即更新；实现必须引用需求编号。
+版本 v1.18 ｜ 日期 2026-11-28 ｜ 来源：计划书 v0.2 第 7 节 ｜ 规则：每完成一项立即更新；实现必须引用需求编号。
 
 勾选含义：`[x]` = 已完成**且已实际验证**；`[ ]` = 未完成。未运行验证的不得勾选。
 详细映射见 `specs/traceability.md`；待决问题见 `specs/open-issues.md`。
@@ -133,23 +133,35 @@
 - [x] FR-08 `src/export/report.py` + Jinja2 模板：8 章节、数值交叉校验、失败即报错（18 项测试；含 4 项原地篡改与已分段 M-HC-04 注记）
 - [x] FR-08 PDF 路径（OI-11 处置：xhtml2pdf 0.2.17 + SimHei，实测生成）
 - [x] FR-10 `src/export/repro.py`：8 项内容（含 `fetch_input.py`）、来源 URL、隔离目录干净环境重跑、依赖版本校验、未调用 ICLabel 时 `dl_weights=not_used`（11 项测试，隔离目录 27 s 通过）
-- [ ] NFR-02 端到端可用性（阶段 3 已实现界面流程并通过 AppTest 旁证：上传→分析→导出；**阶段 4 正式验收未实现**，不提前勾选）
+- [x] NFR-02 端到端可用性（阶段 3 AppTest 旁证；阶段 4 正式验收 `test_nfr02_no_code_full_flow` 已通过）
 - [x] 两份示例报告（EDF 与 SET 各一份，`scripts/demo_stage3.py` → `outputs/demo/`，产物不入库）
 - [x] 全量测试 **249 passed, 0 failed, 0 skipped**（含慢速隔离目录干净环境复现测试）
 
 ## 阶段 4：联调、对照、一致性检查（FR-11, NFR-01~04）
 
 完成标准：验收清单全部通过。
+**状态：v1.0（阶段 0–4）已签字封版，可作为纯软件 EEG 一键分析工具交付使用；阶段 5（FR-12 并列对照 / FR-13 深度学习去噪）按可选规划暂缓。封版回归 299 passed, 0 failed, 0 skipped。**
 **前置条件**：OI-17（参考结果对照方案）裁决。
 
-- [ ] FR-11 `src/reading/`：大小上限、损坏/空文件、非 ASCII 路径的可读提示
-- [ ] NFR-01 演示机实测耗时 → 写回 01-requirements.md（当前 120 s 为占位）
-- [ ] 参考结果对照（按 OI-17 裁决方案，明确标注参考来源）
-- [ ] 规范一致性检查：specs / 测试 / 代码三者对齐，矩阵无空行
-- [ ] 计划书 8.3 验收清单逐条核验
-- [ ] 演示视频或文档
+- [x] FR-11 `src/reading/`：大小上限、损坏/空文件、非 ASCII 路径、格式不支持的可读提示；UI 损坏文件无 traceback（19 项测试；200 MB 仍为占位 OI-13；读取超时未实现）
+- [x] NFR-01 演示机实测耗时 **约 13.3 s（两轮 13.33 / 13.81 s）；2026-11-28 修复后复测 14.96 s** → 写回 01-requirements.md（120 s 上限；配置 `performance.max_runtime_s`）
+- [x] NFR-02 无代码可用性 AppTest 正式验收（`test_nfr02_no_code_full_flow`）
+- [x] NFR-03 全流程两次运行一致性（`test_nfr03_full_flow_two_runs`）
+- [x] NFR-04 S02–S13 步骤纯函数验收（`test_nfr04_steps_are_pure_functions`）
+- [x] 参考结果对照（阶段 2 已实测，阶段 4 回归 `test_validation_reference.py` 5 项通过）
+- [x] 端到端：SET/EDF 有事件 + 派生 EDF 无事件；报告与一个复现包示例（`scripts/demo_stage4.py`）
+- [x] 规范一致性检查：specs / 测试 / 代码三者对齐，矩阵无空行；全量 265 passed
+- [x] 审查 03 批次 1：S1/M4 全平坦/全坏/全拒/单通道全平坦的解读+报告+UI 闭环；M1 上下文标签；M3 工具基准摘要；L4 manifest 源码版本；L5 R-LIM-05 实际记录触发；L6 UI 中文表格
+- [x] 审查 03 批次 2：M5 插值+ICA 后逐通道 z 持久化（Oz=5.385053）；M2 校准叙述、L1 NFR-03 测试名、L2 FR-09 计数、L3 fooof 注释修正；demo 重生成；全量 265 passed
+- [x] 同采样点重复事件修复：`preprocess.epoch.event_repeated` 默认 drop、merge/error 合法值校验；S11 记录 `n_repeated_events_dropped` 与中文原因；界面/报告中文可见；真实 SET 派生全流程回归；全量 270 passed
+- [x] 空 Epochs/空条件修复：整体为空 S11 degraded + `M-EPO-01=0.0` + 完整 `M-EPO-02` + 拒绝原因图；单条件空由 S11/S13 标记并跳过 `average()`；外部 Practice 14 个 `.set` 只读端到端 14/14 成功；全量 274 passed
+- [x] v1.0 前展示优化：隐藏 Deploy + 宽屏；全图 200 DPI；UI 全宽/高清 PNG/全量标签页（逐通道频谱、全部 ERP 峰值、S01–S17）；报告 `<details>` 全量明细与本地灯箱；demo 重生成；全量 278 passed，NFR-01 13.54 s
+- [x] 输入格式与多通道绘图：BDF/BrainVision/FIF/GDF/CNT、`.eeg` 自动切换、多伴随 manifest/fetch/reproduce；静态图均匀抽样/通道名/短窗/全通道 PSD；UI 全通道分页/时间段交互；全量 296 passed，NFR-01 13.92 s
+- [x] 通道索引越界修复：S12 PSD/通道名/频段/1/f/拓扑/报告统一使用排除坏道后的同一 picks，`excluded_bads` 明示；前后对比按公共通道名对齐；新增 3 项回归（非末尾 EOG BrainVision、非末尾 Status+坏道 BDF、S12 单测）；全量 299 passed，非慢速 295/4 deselected，NFR-01 14.96 s
+- [x] 计划书 8.3 验收清单逐条核验（见阶段 4 验收汇报）
+- [x] 演示文档：README 安装/运行/已知局限 + 阶段 4 demo 命令与产物
 
-## 阶段 5：可选深度学习增强（FR-12, FR-13）
+## 阶段 5：可选深度学习增强（FR-12, FR-13）——暂缓实施
 
 完成标准：对照结果写入规范和报告；权重哈希写入复现包。
 **前置条件**：全部 P0 与 P1 完成（P6）；OI-15、OI-19 裁决。
@@ -180,3 +192,13 @@
 | 2026-11-27 | v1.6 | 审查 02 批次 4（M9/M10/M11/L2）：S05/S08/S09/S11/S12/S13 补齐真实图表；专家模式覆盖 S03–S13 全部参数并按折叠区分组；步骤入口统一 ParamError 校验与 UI 可读提示；UI 增加进度/解读预览与三类下载断言；全量 243 passed | 每步图缺失、专家控件仅 6 个、非法参数 traceback、UI 无解读/进度 | 阶段 3 FR-06/FR-03/FR-11 任务与计数；无阈值变更 |
 | 2026-11-27 | v1.7 | 审查 02 批次 5（L3）：NFR-02 取消提前勾选，改为「阶段 3 AppTest 旁证、阶段 4 正式验收未实现」；FR-09 区分 24 条已实现 + 2 条阶段 5 占位；FR-08/FR-10 测试计数按实际 collect-only 改为 13/10；头版本号与变更记录同步 | 文档状态与 traceability/01-requirements/README 一致；避免把阶段 5 占位计入已实现、避免提前宣称 NFR-02 完成 | 阶段 3 任务清单与计数；无代码/阈值变更 |
 | 2026-11-27 | v1.8 | 审查 02 复核 M2/M12：FR-08 增 4 项原地篡改 + 1 项已分段 M-HC-04 注记（18 项）；FR-10 增 `dl_weights=not_used`（11 项）；阶段 3 全量 249 passed / 0 skipped | 复核发现共享引用、规范注记缺失与 manifest `null`；修复后重跑全量与 demo | 阶段 3 FR-08/FR-10 任务与计数；无阈值变更 |
+| 2026-11-27 | v1.9 | 阶段 4：FR-11 19 项、NFR-01 实测约 13.3 s（两轮 13.33 / 13.81 s）、NFR-02/03/04 正式测试；SET/EDF/无事件 demo 与复现包；全量 254 passed | 阶段 4 联调、异常处理、性能与规范一致性验收 | 阶段 4 任务清单与计数；无阈值变更 |
+| 2026-11-28 | v1.10 | 审查 03 批次 1：FR-04 15、FR-06 12、FR-08 20、FR-09 39、FR-10 12、FR-11 23；全量 265 passed；S1/M4/M1/M3/L4/L5/L6 修复 | 审查 03 实测：脆弱输入解读/报告/UI 崩溃、报告标签错位、缺基准摘要、R-LIM-05 无依据、源码版本缺失、界面内部键名 | 阶段 4 任务与计数；无阈值变更 |
+| 2026-11-28 | v1.11 | 审查 03 批次 2：M5 持久化 z（Oz=5.385053）、M2/L1/L2/L3 文档修正；demo 重生成；全量 265 passed / 0 skipped | 审查 03 剩余 M5/M2/L1–L3；阶段 4 封版 | 阶段 4 任务清单；无阈值/校准结论变更 |
+| 2026-11-28 | v1.12 | 同采样点重复事件修复：默认 drop、merge/error 合法值、S11 显式丢弃计数与中文原因、界面/报告标签；FR-03 43、FR-11 25；全量 270 passed / 0 skipped（214.04 s） | 用户真实上传触发 MNE `Event time samples were not unique`；v1.0 封版前必须消除崩溃且不得静默丢弃 | 阶段 4 任务与计数；**250 µV 与历史验证数值未变** |
+| 2026-11-28 | v1.13 | 空 Epochs/空条件修复：S11 全部拒绝图与 degraded/M-EPO-01=0.0、S13/报告跳过空条件 average；FR-03 45、FR-11 27；外部 Practice 14 个 `.set` 全链路 14/14 成功；全量 274 passed / 0 skipped（246.06 s） | 用户外部数据 `empty`/`[]` 条件在 0 s 被 NO_DATA 丢弃，S13 空条件 average 崩溃 | 阶段 4 任务与计数；**250 µV 与历史验证数值未变** |
+| 2026-11-28 | v1.14 | v1.0 前展示优化：Deploy/宽屏、200 DPI、全宽高清图与全量 UI/报告明细、灯箱；FR-06 15、FR-08 21；demo 重生成；全量 278 passed（281.18 s），NFR-01 13.54 s | 用户手动测试发现 Deploy 入口、图片清晰度/放大与数据截断问题 | 阶段 4 任务与计数；**250 µV 与历史验证数值未变** |
+| 2026-11-28 | v1.15 | 多格式读取：BDF/BrainVision/FIF/GDF/CNT、`.eeg` 自动切换、多伴随 manifest 与复现校验；时域图均匀抽样/通道名/短窗、UI 全通道分页/时间段；全量 296 passed（341.25 s），NFR-01 13.92 s | 用户手动测试发现格式过少与 62 通道图只画 6 条无标签曲线 | 阶段 4 任务与计数；**算法/250 µV/历史数值未变** |
+| 2026-11-28 | v1.16 | 通道索引越界修复：S12 使用可用 picks 统一名称/PSD/频段/1/f/拓扑/报告，记录 `excluded_bads`；前后对比按公共通道名对齐；新增 3 项回归；全量 299 passed（372.92 s），非慢速 295/4 deselected（298.99 s），NFR-01 14.96 s | 用户真实 BDF/BrainVision 触发 `index 63/62 out of bounds`；PSD 排除坏道后仍用全部 EEG 名称索引 | 阶段 4 任务与计数；**算法/250 µV/历史数值未变** |
+| 2026-11-28 | v1.17 | v1.0（阶段 0–4）签字封版收尾：状态改为已封版交付、阶段 5 暂缓；审查01/02/02复核/03 归档到 `docs/reviews/`；README 补 `streamlit run src/ui/app.py` 与 demo 路径说明 | 用户确认阶段 4 签字封版、阶段 5 暂缓；提交 v1.0.0 里程碑并保留工程审计证据 | README、tasks、traceability、`.gitignore`、`docs/reviews/`；**未修改 src/config/outputs 阈值与验证数值** |
+| 2026-11-28 | v1.18 | 交付版补充：审查留痕改为仅本地保留并移出 Git 追踪；新增同学安装/启动 `.bat` 与《同学试用指南》；生成 `dist/` 试用 zip（本地忽略）；PDF 字体路径改为读取系统 `WINDIR`；按用户全局身份重新落盘 v1.0.0 | 实验室同学需要一键安装/启动与干净试用包；审查证据不推送 GitHub | README、`.gitignore`、tasks、traceability、两个 `.bat`、试用指南、`src/export/report.py`（仅字体路径）、`dist/`；**未修改核心算法、config 阈值或历史验证数值** |

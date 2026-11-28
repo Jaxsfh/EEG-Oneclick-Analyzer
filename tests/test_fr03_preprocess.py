@@ -6,6 +6,8 @@
 from __future__ import annotations
 
 import json
+from copy import deepcopy
+from pathlib import Path
 
 import mne
 import numpy as np
@@ -281,6 +283,116 @@ def test_fr03_epoching(eeglab_pipeline):
     assert record.metrics_after["M-EPO-01"] is not None
     assert record.metrics_after["n_keep"] > 0
     assert isinstance(eeglab_pipeline.data, mne.BaseEpochs)
+
+
+def _raw_with_duplicate_events(make_synthetic_raw):
+    raw = make_synthetic_raw(n_channels=8, duration=5.0)
+    raw.set_annotations(mne.Annotations(
+        onset=[1.0, 1.0, 3.0],
+        duration=[0.0, 0.0, 0.0],
+        description=["T0", "T1", "T0"],
+    ))
+    return raw
+
+
+@pytest.mark.parametrize("policy", ["drop", "merge"])
+def test_fr03_duplicate_event_samples_policy(
+    make_synthetic_raw, default_config, policy
+):
+    """同采样点重复事件：drop 保留首个并显式记录，merge 生成组合标签。"""
+    raw = _raw_with_duplicate_events(make_synthetic_raw)
+    config = deepcopy(default_config)
+    config["preprocess"]["epoch"]["event_repeated"] = policy
+    epochs, record = run_epoch(
+        raw, config, order=11,
+        meta={"is_epoched": False, "n_events": 3},
+    )
+    assert record.status == "degraded"
+    assert record.params["event_repeated"] == policy
+    assert record.metrics_after["n_repeated_events"] == 1
+    assert record.metrics_after["n_repeated_event_samples"] == 1
+    assert record.metrics_after["repeated_event_labels"] == ["T0", "T1"]
+    assert record.metrics_after["n_total"] == 3
+    assert record.metrics_after["n_keep"] == 2
+    assert len(epochs) == 2
+    if policy == "drop":
+        assert record.metrics_after["n_repeated_events_dropped"] == 1
+        assert list(record.metrics_after["event_id"]) == ["T0"]
+        assert "已按 drop 策略保留首个并丢弃其余" in record.reason
+    else:
+        assert "n_repeated_events_dropped" not in record.metrics_after
+        assert any("/" in name for name in record.metrics_after["event_id"])
+        assert "已按 merge 策略合并为组合事件" in record.reason
+
+
+def test_fr03_invalid_event_repeated_policy(make_synthetic_raw, default_config):
+    """非法 event_repeated 抛中文 ParamError；error 策略遇重复也转可读错误。"""
+    raw = _raw_with_duplicate_events(make_synthetic_raw)
+    config = deepcopy(default_config)
+    config["preprocess"]["epoch"]["event_repeated"] = "skip"
+    with pytest.raises(ParamError) as excinfo:
+        run_epoch(raw, config, order=11, meta={"is_epoched": False, "n_events": 3})
+    assert "event_repeated" in str(excinfo.value)
+    assert "drop" in str(excinfo.value) and "merge" in str(excinfo.value)
+
+    config["preprocess"]["epoch"]["event_repeated"] = "error"
+    with pytest.raises(ParamError) as excinfo:
+        run_epoch(raw, config, order=11, meta={"is_epoched": False, "n_events": 3})
+    assert "同采样点重复事件" in str(excinfo.value)
+    assert "drop 或 merge" in str(excinfo.value)
+
+
+def test_fr03_all_epochs_rejected_s11_degraded_figure(
+    make_synthetic_raw, default_config, tmp_path
+):
+    """全部 epoch 被拒绝：S11 降级、记录完整原因并生成拒绝原因图。"""
+    raw = _raw_with_duplicate_events(make_synthetic_raw)
+    config = deepcopy(default_config)
+    config["preprocess"]["epoch"]["reject_peak_to_peak_uv"] = 1.0
+    epochs, record = run_epoch(
+        raw, config, order=11,
+        meta={"is_epoched": False, "n_events": 3},
+        figures_dir=tmp_path,
+    )
+    assert len(epochs) == 0
+    assert record.status == "degraded"
+    assert record.metrics_after["M-EPO-01"] == 0.0
+    assert record.metrics_after["M-EPO-02"]
+    assert set(record.metrics_after["empty_conditions"]) == set(record.metrics_after["event_id"])
+    assert "所有候选 epoch 均被丢弃" in record.reason
+    assert "峰峰值超阈值" in record.reason or "窗口超出数据范围" in record.reason
+    assert record.figures
+    image = Path(record.figures[0]["path"])
+    assert image.is_file() and image.stat().st_size > 0
+
+
+def test_fr03_single_empty_condition_erp_skips_average(
+    make_synthetic_raw, default_config
+):
+    """单条件无保留 epoch：S11 标记、S13 跳过 average，其他条件继续。"""
+    raw = make_synthetic_raw(n_channels=8, duration=6.0)
+    raw.set_annotations(mne.Annotations(
+        onset=[0.0, 1.0, 3.0, 5.0],
+        duration=[0.0] * 4,
+        description=["empty", "T0", "T1", "T0"],
+    ))
+    config = deepcopy(default_config)
+    epochs, record = run_epoch(
+        raw, config, order=11,
+        meta={"is_epoched": False, "n_events": 4},
+    )
+    assert record.status == "degraded"
+    assert set(record.metrics_after["empty_conditions"]) == {"empty"}
+    assert "empty" in record.reason
+    result, erp_record = run_erp(epochs, config, order=13, meta={})
+    assert result is not None
+    assert result["per_condition"]["empty"]["n_trials"] == 0
+    assert result["per_condition"]["empty"]["M-ERP-01"] is None
+    assert result["per_condition"]["empty"]["peaks"] == []
+    assert result["per_condition"]["T0"]["n_trials"] > 0
+    assert result["per_condition"]["T0"]["peaks"]
+    assert erp_record.status == "degraded"
+    assert "empty" in erp_record.metrics_after["empty_conditions"]
 
 
 def test_fr03_skip_epoch_when_no_events(no_events_raw, default_config):

@@ -9,7 +9,9 @@ from __future__ import annotations
 import hashlib
 import json
 import platform
+import subprocess
 import sys
+import tomllib
 import zipfile
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -29,6 +31,25 @@ LOCAL_FILE_NOTE = (
 PUBLIC_FILE_NOTE = "公开数据集；运行 fetch_input.py 按 URL 下载并校验 SHA256。"
 
 
+def _project_identity() -> dict[str, str]:
+    version = "unknown"
+    try:
+        pyproject = tomllib.loads(
+            (PROJECT_ROOT / "pyproject.toml").read_text(encoding="utf-8")
+        )
+        version = str(pyproject["project"]["version"])
+    except Exception:
+        pass
+    try:
+        commit = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            cwd=PROJECT_ROOT, capture_output=True, text=True, check=True,
+        ).stdout.strip()
+    except Exception:
+        commit = "unknown"
+    return {"project_version": version, "git_commit": commit or "unknown"}
+
+
 def _public_records() -> dict[str, dict]:
     if not TEST_DATA_MANIFEST.exists():
         return {}
@@ -36,8 +57,21 @@ def _public_records() -> dict[str, dict]:
     return data.get("files", {})
 
 
+def _companion_paths(source: Path) -> list[Path]:
+    """多文件格式的伴随数据：SET→FDT，BrainVision→EEG/VM RK。"""
+    suffix = source.suffix.lower()
+    candidates: list[Path] = []
+    if suffix == ".set":
+        candidates = [source.with_suffix(".fdt")]
+    elif suffix == ".vhdr":
+        candidates = [source.with_suffix(".eeg"), source.with_suffix(".vmrk")]
+    elif suffix == ".eeg":
+        candidates = [source.with_suffix(".vhdr"), source.with_suffix(".vmrk")]
+    return [path for path in candidates if path.is_file() and path != source]
+
+
 def _input_source(source: Path, digest: str) -> dict[str, Any]:
-    """按 SHA256 匹配公开数据清单；匹配不到则标为本地文件，不猜来源。"""
+    """匹配公开清单并登记全部伴随文件；本地文件不猜来源，但登记哈希。"""
     records = _public_records()
     matched = next(
         (
@@ -46,36 +80,36 @@ def _input_source(source: Path, digest: str) -> dict[str, Any]:
         ),
         None,
     )
+    public_urls = {
+        record.get("sha256"): record.get("url")
+        for record in records.values()
+        if record.get("sha256") and record.get("url")
+    }
+    companions = []
+    for path in _companion_paths(source):
+        companion_digest = _sha256(path)
+        companions.append({
+            "name": path.name,
+            "sha256": companion_digest,
+            "size_bytes": path.stat().st_size,
+            "url": public_urls.get(companion_digest),
+        })
+    base = {
+        "companions": sorted(companions, key=lambda item: item["name"]),
+    }
     if matched is None:
         return {
+            **base,
             "source_type": "local_file",
             "url": None,
             "dataset": None,
-            "companions": [],
             "note": LOCAL_FILE_NOTE,
         }
-
-    companions = []
-    if str(matched.get("local_path", "")).endswith(".set"):
-        parent = str(Path(matched["local_path"]).parent).replace("\\", "/")
-        for record in records.values():
-            local = record.get("local_path", "")
-            if not record.get("url") or not record.get("sha256"):
-                continue
-            if str(Path(local).parent).replace("\\", "/") != parent:
-                continue
-            if record.get("reader") == "companion":
-                companions.append({
-                    "name": Path(local).name,
-                    "sha256": record["sha256"],
-                    "size_bytes": record.get("size_bytes"),
-                    "url": record["url"],
-                })
     return {
+        **base,
         "source_type": "public_dataset",
         "url": matched["url"],
         "dataset": matched.get("dataset"),
-        "companions": sorted(companions, key=lambda item: item["name"]),
         "note": PUBLIC_FILE_NOTE,
     }
 
@@ -130,7 +164,7 @@ def check_dependencies(lock_path: Path) -> bool:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="EEG 分析复现脚本")
-    parser.add_argument("--input", required=True, help="原始 EDF/SET 文件路径")
+    parser.add_argument("--input", required=True, help="原始脑电主文件路径")
     parser.add_argument("--output", default="reproduced_metrics.json")
     parser.add_argument("--skip-dependency-check", action="store_true")
     args = parser.parse_args()
@@ -148,6 +182,15 @@ def main() -> int:
     if actual_hash != manifest["input"]["sha256"]:
         print("[STOP] 输入文件哈希与 manifest 不一致。", file=sys.stderr)
         return 4
+    companions = manifest["input"].get("companions", [])
+    for companion in companions:
+        companion_path = input_path.with_name(companion["name"])
+        if not companion_path.exists():
+            print(f"[STOP] 缺少伴随文件：{companion_path}", file=sys.stderr)
+            return 5
+        if sha256_file(companion_path) != companion["sha256"]:
+            print(f"[STOP] 伴随文件哈希与 manifest 不一致：{companion_path}", file=sys.stderr)
+            return 5
 
     import yaml
     from core.pipeline import run_pipeline
@@ -250,12 +293,23 @@ def main() -> int:
     expected = info["sha256"]
 
     if args.check:
-        return 0 if verify(Path(args.check), expected) else 1
+        input_path = Path(args.check)
+        ok = verify(input_path, expected)
+        for companion in info.get("companions", []):
+            ok = verify(input_path.with_name(companion["name"]), companion["sha256"]) and ok
+        return 0 if ok else 1
 
     if info.get("source_type") != "public_dataset" or not info.get("url"):
         print("该输入是本地/派生文件，无公开下载地址，不猜来源。")
         print(f"1) 向数据提供方取得 {info['name']}；")
-        print(f"2) 运行：python fetch_input.py --check <文件路径>（期望 SHA256: {expected}）；")
+        if info.get("companions"):
+            print("   同时需要伴随文件：" + "、".join(
+                companion["name"] for companion in info["companions"]
+            ))
+        print(
+            f"2) 运行：python fetch_input.py --check <文件路径>"
+            f"（校验主文件及伴随文件 SHA256；期望 {expected}）；"
+        )
         print("3) 校验通过后：python reproduce.py --input <文件路径> --output metrics.json")
         return 1
 
@@ -292,7 +346,7 @@ README_TEMPLATE = """# EEG 分析复现包
 - `manifest.json`：输入 SHA256 与来源、软件版本、S01–S16 步骤记录摘要、ICLabel 权重版本/哈希
 - `requirements.lock.txt`：第三方依赖锁定文件（复现脚本据此校验版本）
 
-复现包不包含项目源码与原始数据。源码版本见 `manifest.json` 的 `software` 字段。
+复现包不包含项目源码与原始数据。源码版本见 `manifest.json` 的 `software.project_version` 与 `software.git_commit`。
 `manifest.json` 的 `audit_chain` 说明 S17_repro 记录为何不在包内（zip 自引用边界）。
 
 **哈希口径**：报告概览中的「数据指纹（fingerprint）」是采样率 + 通道名 + 数据字节的指纹，
@@ -438,7 +492,10 @@ def build_bundle(
             }
         manifest = {
             "input": input_info,
-            "software": chain[0].software if chain else {},
+            "software": {
+                **(chain[0].software if chain else {}),
+                **_project_identity(),
+            },
             "seed": seed,
             "tolerance_rel": tolerance,
             "step_records": [_record_summary(record) for record in chain],

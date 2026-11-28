@@ -110,3 +110,41 @@ def test_fr04_aperiodic_fit_uses_adapter_backend(eeglab_pipeline):
     assert all(f["available"] for f in fits)
     r2 = [f["r_squared"] for f in fits]
     assert 0.0 <= float(np.median(r2)) <= 1.0
+
+def test_fr04_remaining_bad_channel_psd_alignment(
+    make_synthetic_raw, default_config, tmp_path
+):
+    """残留坏道被 PSD 排除后，通道名/功率/拟合/拓扑必须使用同一 picks。"""
+    raw = make_synthetic_raw(n_channels=8, duration=10.0)
+    bad = "C4"
+    raw.info["bads"] = [bad]
+    result, record = run(
+        raw, default_config, order=12,
+        meta={"is_epoched": False}, figures_dir=tmp_path,
+    )
+    expected = [name for name in raw.ch_names if name != bad]
+    assert result["ch_names"] == expected
+    assert result["psd_shape"][0] == len(expected)
+    assert record.metrics_after["excluded_bads"] == [bad]
+    assert record.metrics_after["n_excluded_bads"] == 1
+    assert len(record.metrics_after["aperiodic_fit"]) == len(expected)
+    assert all(
+        len(values) == len(expected)
+        for values in result["band_power_absolute_uv2"].values()
+    )
+    topomaps = [figure for figure in record.figures if figure["kind"] == "topomap"]
+    assert topomaps
+
+
+def test_fr04_zero_total_relative_unavailable(default_config):
+    """M4：总功率为 0 时相对功率必须为 None，不得填 0.0。"""
+    info = mne.create_info(["F3"], 160.0, "eeg")
+    raw = mne.io.RawArray(np.zeros((1, 1600)), info, verbose="ERROR")
+    result, record = run(raw, default_config, order=12, meta={"is_epoched": False})
+    assert record.status == "degraded"
+    assert "总功率为 0" in record.reason
+    assert all(
+        value is None
+        for band in BAND_ORDER
+        for value in result["band_power_relative"][band]
+    )

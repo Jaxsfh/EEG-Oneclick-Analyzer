@@ -27,6 +27,7 @@ import numpy as np  # noqa: E402
 
 from core.config import load_config  # noqa: E402
 from core.pipeline import run_pipeline  # noqa: E402
+from healthcheck.checks import detect_noisy_channels  # noqa: E402
 from reading.loader import eeg_data, eeg_names, load  # noqa: E402
 
 CLEAN_SOURCE = PROJECT_ROOT / "data/raw/eeglab_sample/eeglab_data.set"
@@ -133,6 +134,14 @@ def main() -> int:
 
     clean_processed = eeg_data(clean_result.processed_raw)
     injected_processed = eeg_data(injected_result.processed_raw)
+    post_names = eeg_names(injected_result.processed_raw)
+    _, post_max_z, post_z, post_z_reason = detect_noisy_channels(
+        injected_result.processed_raw, config
+    )
+    post_z_values = (
+        {name: float(value) for name, value in zip(post_names, np.round(post_z, 6))}
+        if post_z is not None else {}
+    )
 
     corr_primary, rmse_primary = correlation_and_rmse(injected_processed, clean_processed)
     clean_original = eeg_data(clean_raw)
@@ -199,6 +208,11 @@ def main() -> int:
             "note": "含滤波与重参考的合法改变，非纯伪迹去除效果。",
         },
         "clean_signal_std": clean_std,
+        "post_ica_variance_z": post_z_values,
+        "post_ica_max_variance_z": post_max_z,
+        "post_ica_z_unavailable_reason": post_z_reason,
+        "post_ica_oz_z": post_z_values.get("Oz"),
+        "post_ica_z_note": "插值与 ICA 之后重算的逐通道方差 z，用于归因 S05 漏检时点；不代表 S05 当时输入。",
         "caliber_note": "主口径：同一流程处理后、分段前的 Raw 作参考，隔离伪迹去除效果，避免 epoch 全拒导致无数据。",
         "epoch_retention_injected": injected_result.record("S11_epoch").metrics_after.get("M-EPO-01"),
         "epoch_retention_clean": clean_result.record("S11_epoch").metrics_after.get("M-EPO-01"),

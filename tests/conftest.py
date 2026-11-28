@@ -175,7 +175,7 @@ def empty_edf(tmp_path):
 
 @pytest.fixture
 def unsupported_file(tmp_path):
-    out = tmp_path / "data.bdf"
+    out = tmp_path / "data.txt"
     out.write_bytes(b"placeholder")
     return out
 

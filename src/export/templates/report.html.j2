@@ -14,9 +14,19 @@
   .muted { color: #666; }
   .refusal { color: #a33; }
   .badge { display: inline-block; padding: 0 6px; border-radius: 3px; background: #eef3f9; font-size: 11px; }
-  .figure { max-width: 100%; margin: 6px 0; border: 1px solid #ddd; }
+  .figure { max-width: 100%; margin: 6px 0; border: 1px solid #ddd; cursor: zoom-in; }
+  .table-scroll { max-width: 100%; overflow-x: auto; }
+  details { margin: 8px 0 14px; border: 1px solid #d6dee8; padding: 6px 8px; }
+  summary { cursor: pointer; font-weight: bold; color: #315d91; }
   ul { margin: 6px 0 14px 20px; }
   .evidence { color: #555; font-size: 11px; }
+  .lightbox { display: none; position: fixed; inset: 0; z-index: 9999; background: rgba(0,0,0,.92); align-items: center; justify-content: center; }
+  .lightbox.open { display: flex; }
+  .lightbox-stage { overflow: auto; max-width: 96vw; max-height: 86vh; }
+  #lightbox-img { display: block; max-width: none; max-height: 82vh; transform-origin: center center; }
+  .lightbox-toolbar { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); display: flex; gap: 6px; }
+  .lightbox-toolbar button { font: inherit; padding: 5px 10px; border: 1px solid #ccc; border-radius: 4px; background: #fff; cursor: pointer; }
+  @media print { .lightbox, .lightbox-toolbar { display: none !important; } .figure { cursor: default; } }
 </style>
 </head>
 <body>
@@ -88,9 +98,10 @@
     </tr>
     {% endfor %}
   </table>
+  <p class="muted">图片可点击全屏放大；灯箱支持放大、缩小、还原、滚轮缩放与 Esc 关闭。</p>
   {% for row in preprocess %}
     {% for image in row.figures %}
-      <div><span class="muted">{{ row.step_id }} 前后对比</span><br><img class="figure" src="data:image/png;base64,{{ image }}"></div>
+      <div><span class="muted">{{ row.step_id }} 前后对比</span><br><img class="figure zoomable" src="data:image/png;base64,{{ image }}"></div>
     {% endfor %}
   {% endfor %}
 </section>
@@ -105,17 +116,45 @@
     {% endfor %}
   </table>
   {% if spectrum.truncation_note %}<p class="muted">{{ spectrum.truncation_note }}</p>{% endif %}
-  {% if spectrum.psd_image %}<div><span class="muted">平均 PSD</span><br><img class="figure" src="data:image/png;base64,{{ spectrum.psd_image }}"></div>{% endif %}
+  {% if spectrum.excluded_note %}<p class="muted">{{ spectrum.excluded_note }}</p>{% endif %}
+  {% if spectrum.psd_image %}<div><span class="muted">平均 PSD</span><br><img class="figure zoomable" src="data:image/png;base64,{{ spectrum.psd_image }}"></div>{% endif %}
   {% for image in spectrum.topomaps %}
-    <img class="figure" src="data:image/png;base64,{{ image }}">
+    <img class="figure zoomable" src="data:image/png;base64,{{ image }}">
   {% endfor %}
+  <details>
+    <summary>逐通道绝对功率（µV²）</summary>
+    <div class="table-scroll">
+      <table>
+        <tr><th>通道</th>{% for band in spectrum.band_names %}<th>{{ band }} (µV²)</th>{% endfor %}</tr>
+        {% for row in spectrum.channel_absolute_rows %}
+        <tr><td>{{ row.channel }}</td>{% for band in spectrum.band_names %}<td>{{ row[band] }}</td>{% endfor %}</tr>
+        {% endfor %}
+      </table>
+    </div>
+  </details>
+  <details>
+    <summary>逐通道相对功率（%）</summary>
+    <div class="table-scroll">
+      <table>
+        <tr><th>通道</th>{% for band in spectrum.band_names %}<th>{{ band }} (%)</th>{% endfor %}</tr>
+        {% for row in spectrum.channel_relative_rows %}
+        <tr><td>{{ row.channel }}</td>{% for band in spectrum.band_names %}<td>{{ row[band] }}</td>{% endfor %}</tr>
+        {% endfor %}
+      </table>
+    </div>
+  </details>
   <h3>1/f 拟合（逐通道）</h3>
-  <table>
-    <tr><th>通道</th><th>r²</th><th>exponent</th><th>峰数</th></tr>
-    {% for row in spectrum.fit_rows %}
-    <tr><td>{{ row.channel }}</td><td>{{ row.r_squared }}</td><td>{{ row.exponent }}</td><td>{{ row.n_peaks }}</td></tr>
-    {% endfor %}
-  </table>
+  <details open>
+    <summary>全部通道 1/f 拟合明细</summary>
+    <div class="table-scroll">
+      <table>
+        <tr><th>通道</th><th>可用</th><th>offset</th><th>exponent</th><th>R²</th><th>error</th><th>峰数</th><th>不可用原因</th></tr>
+        {% for row in spectrum.fit_rows %}
+        <tr><td>{{ row.channel }}</td><td>{{ "是" if row.available else "否" }}</td><td>{{ row.offset }}</td><td>{{ row.exponent }}</td><td>{{ row.r_squared }}</td><td>{{ row.error }}</td><td>{{ row.n_peaks }}</td><td>{{ row.reason }}</td></tr>
+        {% endfor %}
+      </table>
+    </div>
+  </details>
 </section>
 
 <section>
@@ -123,7 +162,7 @@
   <p class="muted">基线口径：{{ erp.note }}</p>
   {% if erp.available %}
     <p class="muted">事件语义：{{ erp.event_note }}</p>
-    {% if erp.image %}<img class="figure" src="data:image/png;base64,{{ erp.image }}">{% endif %}
+    {% if erp.image %}<img class="figure zoomable" src="data:image/png;base64,{{ erp.image }}">{% endif %}
     <table>
       <tr><th>条件</th><th>trial 数</th><th>分半信度</th><th>SME (µV)</th><th>最强峰（通道 / 幅度 µV / 潜伏期 ms）</th><th>解读状态</th></tr>
       {% for row in erp.conditions %}
@@ -139,6 +178,28 @@
       </tr>
       {% endfor %}
     </table>
+    {% if erp.semantics_conditions %}
+    <details>
+      <summary>逐条件事件语义</summary>
+      <table>
+        <tr><th>条件</th><th>事件语义</th></tr>
+        {% for row in erp.semantics_conditions %}
+        <tr><td>{{ row.condition }}</td><td>{{ row.meaning }}</td></tr>
+        {% endfor %}
+      </table>
+    </details>
+    {% endif %}
+    <details>
+      <summary>全部峰值明细（全部条件、全部通道）</summary>
+      <div class="table-scroll">
+        <table>
+          <tr><th>条件</th><th>通道</th><th>幅度 (µV)</th><th>潜伏期 (ms)</th><th>极性</th></tr>
+          {% for row in erp.all_peaks %}
+          <tr><td>{{ row.condition }}</td><td>{{ row.channel }}</td><td>{{ row.amplitude }}</td><td>{{ row.latency }}</td><td>{{ row.polarity }}</td></tr>
+          {% endfor %}
+        </table>
+      </div>
+    </details>
   {% else %}
     <p class="muted">本章节未执行：{{ erp.note }}</p>
   {% endif %}
@@ -178,7 +239,81 @@
     <li><span class="badge">{{ row.rule_id }}</span> {{ row.text }}</li>
     {% endfor %}
   </ul>
+  {% if benchmark.available %}
+  <h3>工具基准验证摘要</h3>
+  <table>
+    <tr><th>编号</th><th>指标</th><th>实测值</th><th>目标</th><th>结果</th></tr>
+    {% for row in benchmark.rows %}
+    <tr><td>{{ row.id }}</td><td>{{ row.name }}</td><td>{{ row.value }}</td><td>{{ row.target }}</td><td>{{ row.status }}</td></tr>
+    {% endfor %}
+  </table>
+  <p class="muted">{{ benchmark.source_note }}</p>
+  {% else %}
+  <p class="muted">{{ benchmark.source_note }}</p>
+  {% endif %}
 </section>
 
+<div id="lightbox" class="lightbox" aria-hidden="true">
+  <div class="lightbox-toolbar">
+    <button type="button" data-action="zoom-in">放大</button>
+    <button type="button" data-action="zoom-out">缩小</button>
+    <button type="button" data-action="reset">还原</button>
+    <button type="button" data-action="close">关闭</button>
+  </div>
+  <div class="lightbox-stage">
+    <img id="lightbox-img" alt="报告图片放大预览">
+  </div>
+</div>
+<script>
+(function () {
+  var overlay = document.getElementById("lightbox");
+  var image = document.getElementById("lightbox-img");
+  var scale = 1;
+  function apply() {
+    image.style.transform = "scale(" + scale + ")";
+  }
+  function close() {
+    overlay.classList.remove("open");
+    overlay.setAttribute("aria-hidden", "true");
+    image.removeAttribute("src");
+  }
+  function open(source, alt) {
+    image.src = source;
+    image.alt = alt || "报告图片放大预览";
+    scale = 1;
+    apply();
+    overlay.classList.add("open");
+    overlay.setAttribute("aria-hidden", "false");
+  }
+  document.querySelectorAll("img.zoomable").forEach(function (item) {
+    item.addEventListener("click", function () {
+      open(item.currentSrc || item.src, item.alt);
+    });
+  });
+  overlay.addEventListener("click", function (event) {
+    if (event.target === overlay || event.target.classList.contains("lightbox-stage")) {
+      close();
+    }
+  });
+  overlay.querySelectorAll("button[data-action]").forEach(function (button) {
+    button.addEventListener("click", function () {
+      var action = button.getAttribute("data-action");
+      if (action === "zoom-in") { scale = Math.min(8, scale * 1.25); apply(); }
+      if (action === "zoom-out") { scale = Math.max(0.25, scale / 1.25); apply(); }
+      if (action === "reset") { scale = 1; apply(); }
+      if (action === "close") { close(); }
+    });
+  });
+  overlay.addEventListener("wheel", function (event) {
+    if (!overlay.classList.contains("open")) { return; }
+    event.preventDefault();
+    scale = Math.max(0.25, Math.min(8, scale * (event.deltaY < 0 ? 1.1 : 0.9)));
+    apply();
+  }, { passive: false });
+  document.addEventListener("keydown", function (event) {
+    if (event.key === "Escape") { close(); }
+  });
+})();
+</script>
 </body>
 </html>

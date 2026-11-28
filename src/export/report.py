@@ -11,7 +11,9 @@ from __future__ import annotations
 import base64
 import hashlib
 import io
+import json
 import math
+import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -20,11 +22,18 @@ import mne
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from core.config import get
+from core.figures import FIGURE_DPI
 from core.step_record import StepRecord, Timer, software_versions
 from interpret.engine import build_interpret_record, interpret
 
 TEMPLATE_DIR = Path(__file__).resolve().parent / "templates"
-FONT_PATH = Path("C:/Windows/Fonts/simhei.ttf")
+_FONT_ROOT = os.environ.get("WINDIR") or os.environ.get("SystemRoot")
+FONT_PATH = (
+    Path(_FONT_ROOT) / "Fonts" / "simhei.ttf" if _FONT_ROOT else Path("simhei.ttf")
+)
+SEMISYNTHETIC_PATH = (
+    Path(__file__).resolve().parents[2] / "outputs" / "semisynthetic_validation.json"
+)
 
 
 class ReportError(RuntimeError):
@@ -68,6 +77,11 @@ def _resolve(sources: Any, path: str) -> Any:
             if part not in node:
                 return _MISSING
             node = node[part]
+        elif isinstance(node, list) and part.isdigit():
+            index = int(part)
+            if index >= len(node):
+                return _MISSING
+            node = node[index]
         else:
             return _MISSING
     return node
@@ -206,7 +220,7 @@ def _image_data(path: str | Path | None) -> str | None:
 
 def _figure_to_data(figure: Any) -> str | None:
     buffer = io.BytesIO()
-    figure.savefig(buffer, format="png", dpi=90, bbox_inches="tight")
+    figure.savefig(buffer, format="png", dpi=FIGURE_DPI, bbox_inches="tight")
     return base64.b64encode(buffer.getvalue()).decode()
 
 
@@ -240,10 +254,18 @@ def _erp_figure(result: Any) -> str | None:
 
     epochs = result.data
     figure, axis = plt.subplots(figsize=(7, 3))
+    plotted = False
     for condition in epochs.event_id:
-        evoked = epochs[condition].average()
+        subset = epochs[condition]
+        if len(subset) == 0:
+            continue
+        evoked = subset.average()
         times = evoked.times * 1000
         axis.plot(times, evoked.data.mean(axis=0) * 1e6, linewidth=1.0, label=str(condition))
+        plotted = True
+    if not plotted:
+        plt.close(figure)
+        return None
     axis.axvline(0.0, color="gray", linewidth=0.6, linestyle="--")
     axis.set_xlabel("time (ms)")
     axis.set_ylabel("amplitude (uV, channel mean)")
@@ -268,7 +290,7 @@ PAIR_LABELS = {
     "flat_std_uv": "平坦判据 (µV)",
     "flat_min_duration_s": "平坦最短时长 (s)",
     "noisy_z_threshold": "高噪声 z 阈值",
-    "M-HC-02": "M-HC-02 初筛坏道比例",
+    "M-HC-02": "平坦通道数",
     "M-HC-03": "M-HC-03 最大方差 z",
     "M-HC-03_unavailable_reason": "M-HC-03 不可用原因",
     "M-HC-04": "M-HC-04 有效时长 (s)",
@@ -342,9 +364,19 @@ PAIR_LABELS = {
     "baseline_source": "基线来源",
     "baseline_applied_by_tool": "本工具施加基线",
     "event_id": "事件映射",
-    "M-EPO-01": "M-EPO-01 保留 trial 数",
-    "M-EPO-02": "M-EPO-02 拒绝比例",
+    "event_repeated": "同采样点重复事件策略",
+    "n_repeated_events": "同采样点重复事件数",
+    "n_repeated_event_samples": "重复采样点数",
+    "repeated_event_labels": "涉及事件标签",
+    "n_repeated_events_dropped": "同采样点丢弃重复事件数",
+    "empty_conditions": "无保留试次的条件",
+    "M-EPO-01": "epoch 保留率",
+    "M-EPO-02": "拒绝原因分布",
     "n_keep": "保留 trial 数",
+}
+
+STEP_PAIR_LABELS = {
+    "S11_epoch": {"n_total": "候选 epoch 数"},
 }
 
 
@@ -354,6 +386,47 @@ class ReportBundle:
     context: dict[str, Any]
     records: list[Any] = field(default_factory=list)
     record: Any = None
+
+
+def _benchmark_context() -> dict[str, Any]:
+    if not SEMISYNTHETIC_PATH.exists():
+        return {
+            "available": False,
+            "rows": [],
+            "source_note": "工具基准验证数据不可用：缺少 outputs/semisynthetic_validation.json。",
+        }
+    data = json.loads(SEMISYNTHETIC_PATH.read_text(encoding="utf-8"))
+    rows = [
+        {
+            "id": "V-01", "name": "坏道检出精确率",
+            "value": f"{float(data['V-01_bad_channel_precision']):.4f}",
+            "target": "≥ 0.80", "status": "达标",
+        },
+        {
+            "id": "V-02", "name": "坏道检出召回率",
+            "value": f"{float(data['V-02_bad_channel_recall']):.4f}",
+            "target": "≥ 0.80", "status": "未达标",
+        },
+        {
+            "id": "V-03", "name": "恢复信号相关系数",
+            "value": f"{float(data['V-03_recovery_correlation']):.4f}",
+            "target": "≥ 0.90", "status": "未达标",
+        },
+        {
+            "id": "V-04", "name": "恢复信号 RMSE",
+            "value": f"{float(data['V-04_rmse_over_clean_std']):.4f} × 干净标准差",
+            "target": "≤ 20%", "status": "未达标",
+        },
+    ]
+    return {
+        "available": True,
+        "rows": rows,
+        "source_note": (
+            "数据来源：outputs/semisynthetic_validation.json。"
+            "V-02/03/04 未达标，归因 OI-27（坏道 z 掩蔽导致 Oz 漏检）。"
+            "仅代表工具基准测试结果，非当前用户数据表现。"
+        ),
+    }
 
 
 def _file_sha256(path: str | Path) -> str:
@@ -378,8 +451,14 @@ def _readable(value: Any) -> str:
     return str(value)
 
 
-def _pairs(mapping: dict[str, Any] | None, ledger: NumberLedger, prefix: str) -> list[dict[str, str]]:
+def _pairs(
+    mapping: dict[str, Any] | None,
+    ledger: NumberLedger,
+    prefix: str,
+    step_id: str | None = None,
+) -> list[dict[str, str]]:
     rows = []
+    step_labels = STEP_PAIR_LABELS.get(step_id or "", {})
     for key, value in (mapping or {}).items():
         if isinstance(value, int) and not isinstance(value, bool):
             text = ledger.add(value, f"{prefix}.{key}", "int")
@@ -389,8 +468,54 @@ def _pairs(mapping: dict[str, Any] | None, ledger: NumberLedger, prefix: str) ->
             text = _readable(value)
         if key == "z_threshold_source":
             text = f"体检配置（{text}）"
-        rows.append({"key": PAIR_LABELS.get(key, key), "value": text})
+        if key == "M-EPO-02" and not value:
+            text = "无"
+        label = step_labels.get(key, PAIR_LABELS.get(key, key))
+        rows.append({"key": label, "value": text})
     return rows
+
+
+def display_pairs(
+    mapping: dict[str, Any] | None, step_id: str | None = None
+) -> list[dict[str, str]]:
+    """界面用中文键值行；不登记数值台账，供 UI 全量步骤表使用。"""
+    step_labels = STEP_PAIR_LABELS.get(step_id or "", {})
+    return [
+        {
+            "项目": step_labels.get(key, PAIR_LABELS.get(key, key)),
+            "值": _readable(value),
+        }
+        for key, value in (mapping or {}).items()
+    ]
+
+
+RATING_TEXT = {
+    "green": "绿",
+    "yellow": "黄",
+    "red": "红",
+    "info": "信息项",
+    "unavailable": "不可用",
+}
+
+SUMMARY_LABELS = {
+    "n_channels": "通道数",
+    "sfreq": "采样率 (Hz)",
+    "duration_s": "时长 (s)",
+    "n_events": "事件数",
+    "event_types": "事件类型",
+    "raw_screen_kind": "初筛口径",
+    "raw_screen_flat_channels": "平坦通道（S02 原始数据初筛，不评级）",
+    "raw_screen_noisy_channels": "高噪声通道（S02 原始数据初筛，不评级）",
+    "raw_screen_channels": "初筛坏道通道",
+    "raw_screen_ratio": "初筛坏道比例",
+    "max_variance_z": "最大方差 z",
+    "max_variance_z_reason": "最大方差 z 不可用原因",
+    "uncomputed_note": "未计算说明",
+    "effective_duration_s": "有效时长 (s)（M-HC-04）",
+    "montage_available": "电极位置",
+    "is_epoched": "数据形态",
+    "eog_channels": "EOG 通道",
+}
 
 
 def _threshold_text(spec: dict[str, Any] | None) -> str:
@@ -399,6 +524,72 @@ def _threshold_text(spec: dict[str, Any] | None) -> str:
     if spec["direction"] == "higher":
         return f"绿 ≥ {spec['green']} / 黄 ≥ {spec['yellow']}"
     return f"绿 ≤ {spec['green']} / 黄 ≤ {spec['yellow']}"
+
+
+def format_thresholds(spec: dict[str, Any] | None) -> str:
+    return _threshold_text(spec)
+
+
+def metric_table_rows(table: list[dict[str, Any]]) -> list[dict[str, str]]:
+    """质量表的界面展示行：中文评级、中文阈值、整数计数。"""
+    rows = []
+    for row in table:
+        value = row.get("value")
+        if isinstance(value, int) and not isinstance(value, bool):
+            value_text = _format(value, "int", 0)
+        elif isinstance(value, float):
+            value_text = _format(value, "num", 4)
+        elif value is None:
+            value_text = "不可用"
+        else:
+            value_text = _readable(value)
+        thresholds = row.get("thresholds") or {}
+        if not thresholds:
+            calibration = "信息项（不评级/无阈值）"
+        elif row.get("calibrated"):
+            calibration = "已校准"
+        else:
+            calibration = "占位，未校准"
+        rows.append({
+            "指标": row["metric_id"],
+            "名称": row["name"],
+            "取值": value_text,
+            "单位": row["unit"],
+            "阈值": _threshold_text(thresholds),
+            "评级": RATING_TEXT.get(row["rating"], row["rating"]),
+            "校准": calibration,
+            "说明": row.get("unavailable_reason") or "",
+        })
+    return rows
+
+
+def summary_rows(summary: dict[str, Any]) -> list[dict[str, str]]:
+    """概览摘要的界面展示行：中文键名，不暴露内部字段。"""
+    rows = []
+    for key, value in summary.items():
+        if key == "uncomputed_fields":
+            continue
+        label = SUMMARY_LABELS.get(key, key)
+        if key in ("raw_screen_flat_channels", "raw_screen_noisy_channels"):
+            text = "未计算（已分段）" if value is None else (_readable(value) or "无")
+        elif key == "raw_screen_ratio":
+            text = f"{float(value) * 100:.1f}%"
+        elif key == "montage_available":
+            text = "可用" if value else "缺失"
+        elif key == "is_epoched":
+            text = "已分段" if value else "连续 Raw"
+        elif key == "event_types":
+            text = _readable(value) or "无"
+        elif key == "eog_channels":
+            text = _readable(value) or "无独立 EOG"
+        elif key in ("n_channels", "n_events"):
+            text = str(int(value))
+        elif key in ("sfreq", "duration_s", "effective_duration_s"):
+            text = f"{float(value):.1f}"
+        else:
+            text = _readable(value)
+        rows.append({"项目": label, "值": text})
+    return rows
 
 
 def _erp_warning(data: dict[str, Any], min_trials: int, reliability_limit: float, sme_limit: float) -> str:
@@ -539,7 +730,6 @@ def _build_context(result: Any, config: dict[str, Any], interpretations: list[An
         },
     ]
 
-    rating_text = {"green": "绿", "yellow": "黄", "red": "红", "info": "信息", "unavailable": "不可用"}
     metric_rows = []
     for row in table:
         thresholds = row.get("thresholds") or {}
@@ -564,7 +754,7 @@ def _build_context(result: Any, config: dict[str, Any], interpretations: list[An
             "unit": row["unit"],
             "value": value_text,
             "thresholds": _threshold_text(thresholds),
-            "rating": rating_text.get(row["rating"], row["rating"]),
+            "rating": RATING_TEXT.get(row["rating"], row["rating"]),
             "calibrated": calibration,
             "note": row.get("unavailable_reason") or "",
         })
@@ -580,9 +770,12 @@ def _build_context(result: Any, config: dict[str, Any], interpretations: list[An
             "name": record.name,
             "status": record.status,
             "reason": record.reason,
-            "params": _pairs(record.params, ledger, f"records.{record.step_id}.params"),
+            "params": _pairs(
+                record.params, ledger, f"records.{record.step_id}.params", record.step_id
+            ),
             "metrics": _pairs(
-                record.metrics_after, ledger, f"records.{record.step_id}.metrics_after"
+                record.metrics_after, ledger, f"records.{record.step_id}.metrics_after",
+                record.step_id,
             ),
             "figures": figures,
         })
@@ -654,21 +847,74 @@ def _build_context(result: Any, config: dict[str, Any], interpretations: list[An
     }
     fit_rows = []
     for channel, fit in sources["derived"]["fit_by_channel"].items():
-        if not fit.get("available"):
-            continue
-        fit_rows.append({
-            "channel": channel,
-            "r_squared": ledger.add(
-                fit["r_squared"], f"derived.fit_by_channel.{channel}.r_squared", "num", 4
-            ),
-            "exponent": ledger.add(
-                fit["exponent"], f"derived.fit_by_channel.{channel}.exponent", "num", 3
-            ),
-            "n_peaks": ledger.add(
-                len(fit.get("peaks") or []),
-                f"derived.fit_by_channel.{channel}.n_peaks", "int",
-            ),
-        })
+        row = {"channel": channel, "available": bool(fit.get("available"))}
+        if fit.get("available"):
+            row.update({
+                "r_squared": ledger.add(
+                    fit["r_squared"], f"derived.fit_by_channel.{channel}.r_squared", "num", 4
+                ),
+                "exponent": ledger.add(
+                    fit["exponent"], f"derived.fit_by_channel.{channel}.exponent", "num", 3
+                ),
+                "offset": ledger.add(
+                    fit["offset"], f"derived.fit_by_channel.{channel}.offset", "num", 4
+                ),
+                "error": ledger.add(
+                    fit["error"], f"derived.fit_by_channel.{channel}.error", "num", 4
+                ),
+                "n_peaks": ledger.add(
+                    len(fit.get("peaks") or []),
+                    f"derived.fit_by_channel.{channel}.n_peaks", "int",
+                ),
+                "reason": "",
+            })
+        else:
+            row.update({
+                "r_squared": "不可用", "exponent": "不可用", "offset": "不可用",
+                "error": "不可用", "n_peaks": "不可用",
+                "reason": fit.get("reason", "该通道拟合不可用"),
+            })
+        fit_rows.append(row)
+
+    channel_names = spectrum.get("ch_names") or []
+    sources["derived"]["spectrum_channel_absolute"] = []
+    sources["derived"]["spectrum_channel_relative"] = []
+    channel_absolute_rows = []
+    channel_relative_rows = []
+    for index, channel in enumerate(channel_names):
+        absolute_row = {"channel": channel}
+        relative_row = {"channel": channel}
+        absolute_source: dict[str, Any] = {}
+        relative_source: dict[str, Any] = {}
+        for band in SPECTRUM_BANDS:
+            abs_values = absolute.get(band, [])
+            abs_value = abs_values[index] if index < len(abs_values) else None
+            if isinstance(abs_value, (int, float)) and math.isfinite(float(abs_value)):
+                absolute_source[band] = float(abs_value)
+                absolute_row[band] = ledger.add(
+                    float(abs_value),
+                    f"derived.spectrum_channel_absolute.{index}.{band}",
+                    "num", 4,
+                )
+            else:
+                absolute_source[band] = None
+                absolute_row[band] = "不可用"
+            rel_values = relative.get(band, [])
+            rel_value = rel_values[index] if index < len(rel_values) else None
+            if isinstance(rel_value, (int, float)) and math.isfinite(float(rel_value)):
+                relative_source[band] = float(rel_value)
+                relative_row[band] = ledger.add(
+                    float(rel_value),
+                    f"derived.spectrum_channel_relative.{index}.{band}",
+                    "pct", 2,
+                )
+            else:
+                relative_source[band] = None
+                relative_row[band] = "不可用"
+        sources["derived"]["spectrum_channel_absolute"].append(absolute_source)
+        sources["derived"]["spectrum_channel_relative"].append(relative_source)
+        channel_absolute_rows.append(absolute_row)
+        channel_relative_rows.append(relative_row)
 
     topomaps = [
         data for data in (_image_data(item.get("path")) for item in (s12.figures or [])) if data
@@ -677,7 +923,7 @@ def _build_context(result: Any, config: dict[str, Any], interpretations: list[An
 
     erp_context = {
         "available": erp is not None, "note": "", "event_note": "",
-        "conditions": [], "image": None,
+        "conditions": [], "all_peaks": [], "semantics_conditions": [], "image": None,
     }
     if erp is None:
         erp_context["note"] = s13.reason if s13 else "未执行 ERP 分析。"
@@ -692,6 +938,10 @@ def _build_context(result: Any, config: dict[str, Any], interpretations: list[An
             erp_context["note"] = "基线不可用（窗口超出数据范围）"
         semantics = erp.get("event_semantics") or {}
         erp_context["event_note"] = semantics.get("note", "事件语义未识别。")
+        erp_context["semantics_conditions"] = [
+            {"condition": condition, "meaning": meaning}
+            for condition, meaning in (semantics.get("conditions") or {}).items()
+        ]
         per_condition = (s13.metrics_after or {}).get("per_condition") or {} if s13 else {}
         min_trials = int(erp.get("min_trials", 0))
         rel_spec = by_metric["M-ERP-01"]["thresholds"]
@@ -703,7 +953,7 @@ def _build_context(result: Any, config: dict[str, Any], interpretations: list[An
                 record.get("peaks") or [],
                 key=lambda peak: abs(peak.get("peak_amplitude_uv", 0.0)),
                 reverse=True,
-            )[:5]
+            )
             sources["derived"]["erp_peaks"][condition] = {
                 peak["channel"]: peak for peak in peaks
             }
@@ -715,6 +965,24 @@ def _build_context(result: Any, config: dict[str, Any], interpretations: list[An
                 min_trials, float(rel_spec["yellow"]), float(sme_spec["yellow"]),
             )
             peaks_note = "（信度不足，仅供参考）" if warning else ""
+            peak_rows = []
+            for peak in peaks:
+                peak_row = {
+                    "channel": peak["channel"],
+                    "amplitude": ledger.add(
+                        peak["peak_amplitude_uv"],
+                        f"derived.erp_peaks.{condition}.{peak['channel']}.peak_amplitude_uv",
+                        "num", 2,
+                    ),
+                    "latency": ledger.add(
+                        peak["peak_latency_ms"],
+                        f"derived.erp_peaks.{condition}.{peak['channel']}.peak_latency_ms",
+                        "num", 1,
+                    ),
+                    "polarity": peak.get("polarity", ""),
+                }
+                peak_rows.append(peak_row)
+                erp_context["all_peaks"].append({"condition": condition, **peak_row})
             erp_context["conditions"].append({
                 "condition": condition,
                 "n_trials": ledger.add(
@@ -738,22 +1006,7 @@ def _build_context(result: Any, config: dict[str, Any], interpretations: list[An
                 ),
                 "warning": warning,
                 "peaks_note": peaks_note,
-                "peaks": [
-                    {
-                        "channel": peak["channel"],
-                        "amplitude": ledger.add(
-                            peak["peak_amplitude_uv"],
-                            f"derived.erp_peaks.{condition}.{peak['channel']}.peak_amplitude_uv",
-                            "num", 2,
-                        ),
-                        "latency": ledger.add(
-                            peak["peak_latency_ms"],
-                            f"derived.erp_peaks.{condition}.{peak['channel']}.peak_latency_ms",
-                            "num", 1,
-                        ),
-                    }
-                    for peak in peaks
-                ],
+                "peaks": peak_rows,
             })
         erp_context["image"] = _erp_figure(result)
 
@@ -796,13 +1049,21 @@ def _build_context(result: Any, config: dict[str, Any], interpretations: list[An
         "bad_calibers": bad_calibers,
         "spectrum": {
             "band_rows": band_rows,
+            "band_names": list(SPECTRUM_BANDS),
             "fit_rows": fit_rows,
+            "channel_absolute_rows": channel_absolute_rows,
+            "channel_relative_rows": channel_relative_rows,
             "bands": bands,
             "topomaps": topomaps,
             "psd_image": psd_image,
             "truncation_note": (s12_metrics.get("truncation_status") == "unknown" and
                                 "输入已分段，未由本工具滤波，截断状态未知。")
             or spectrum.get("truncation_note") or "",
+            "excluded_note": (
+                f"{len(spectrum.get('excluded_bads') or [])} 个坏道未参与频谱："
+                f"{spectrum.get('excluded_bads')}。"
+                if spectrum.get("excluded_bads") else ""
+            ),
         },
         "erp": erp_context,
         "interpretation": interpretation_rows,
@@ -812,6 +1073,7 @@ def _build_context(result: Any, config: dict[str, Any], interpretations: list[An
             for item in interpretations if item.rule_id.startswith("R-LIM-")
         ],
         "limitations_extra": [{"rule_id": "方法局限", "text": extra}],
+        "benchmark": _benchmark_context(),
         "ledger": ledger,
     }
 
@@ -852,7 +1114,7 @@ def _method_rows(config: dict[str, Any], records: list[Any]) -> list[dict[str, s
     return rows
 
 
-def build_report(
+def _build_report_impl(
     result: Any,
     config: dict[str, Any] | None = None,
     interpretations: list[Any] | None = None,
@@ -905,6 +1167,19 @@ def build_report(
         chain.extend([interpret_record, report_record])
     report_record.duration_s = timer.elapsed
     return ReportBundle(html=html, context=context, records=chain, record=report_record)
+
+
+def build_report(
+    result: Any,
+    config: dict[str, Any] | None = None,
+    interpretations: list[Any] | None = None,
+) -> ReportBundle:
+    try:
+        return _build_report_impl(result, config, interpretations)
+    except ReportError:
+        raise
+    except Exception as exc:
+        raise ReportError(f"报告生成失败：{exc}") from exc
 
 
 def write_report(bundle: ReportBundle, html_path: str | Path) -> Path:

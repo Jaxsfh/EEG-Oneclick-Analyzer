@@ -14,15 +14,16 @@ import numpy as np
 
 from analysis.spectral_param import fit_aperiodic
 from core.config import get
-from core.figures import save_figure
+from core.figures import FIGURE_DPI, save_figure
 from core.step_record import StepRecord, Timer, fingerprint, software_versions
 from preprocess.filters import ParamError
-from reading.loader import eeg_names
 
 BAND_ORDER = ("delta", "theta", "alpha", "beta", "gamma")
 
 
-def _psd(data: Any, config: dict[str, Any]) -> tuple[np.ndarray, np.ndarray]:
+def _psd(
+    data: Any, config: dict[str, Any], picks: np.ndarray
+) -> tuple[np.ndarray, np.ndarray, list[str]]:
     fmin = float(get(config, "spectrum.fmin"))
     fmax = float(get(config, "spectrum.fmax"))
     window_s = float(get(config, "spectrum.window_s"))
@@ -31,12 +32,13 @@ def _psd(data: Any, config: dict[str, Any]) -> tuple[np.ndarray, np.ndarray]:
     n_fft = int(max(16, min(window_s * sfreq, n_times)))
     spectrum = data.compute_psd(
         method="welch", fmin=fmin, fmax=min(fmax, sfreq / 2 - 1),
-        n_fft=n_fft, picks="eeg", verbose="ERROR",
+        n_fft=n_fft, picks=picks, verbose="ERROR",
     )
     psd = np.asarray(spectrum.get_data())
     if psd.ndim == 3:
         psd = psd.mean(axis=0)
-    return np.asarray(spectrum.freqs), psd
+    names = [data.ch_names[index] for index in picks]
+    return np.asarray(spectrum.freqs), psd, names
 
 
 def _band_powers(
@@ -57,16 +59,21 @@ def _band_powers(
         )
     total = np.sum([absolute[name] for name in BAND_ORDER], axis=0)
     relative = {
-        name: np.divide(absolute[name], total, out=np.zeros_like(absolute[name]), where=total > 0)
+        name: np.divide(
+            absolute[name], total, out=np.full_like(absolute[name], np.nan), where=total > 0
+        )
         for name in BAND_ORDER
     }
-    return {"absolute": absolute, "relative": relative}
+    return {"absolute": absolute, "relative": relative, "total": total}
 
 
 def _save_topomap(
     values: np.ndarray, names: list[str], data: Any, title: str, out_dir: Path, slug: str
 ) -> str | None:
     if data.get_montage() is None:
+        return None
+    values = np.asarray(values, dtype=float)
+    if not np.isfinite(values).all():
         return None
     import matplotlib
 
@@ -79,7 +86,7 @@ def _save_topomap(
     mne.viz.plot_topomap(values, info, axes=axis, show=False, cmap="RdBu_r")
     axis.set_title(title, fontsize=9)
     path = out_dir / f"S12_topomap_{slug}.png"
-    figure.savefig(path, dpi=90, bbox_inches="tight")
+    figure.savefig(path, dpi=FIGURE_DPI, bbox_inches="tight")
     plt.close(figure)
     return str(path)
 
@@ -106,10 +113,13 @@ def _save_band_figure(
         return []
     import matplotlib.pyplot as plt
 
-    means = [
-        float(np.mean(relative[band])) if relative[band].size else 0.0
-        for band in BAND_ORDER
-    ]
+    means = []
+    for band in BAND_ORDER:
+        values = np.asarray(relative[band], dtype=float)
+        finite = values[np.isfinite(values)]
+        means.append(float(np.mean(finite)) if finite.size else np.nan)
+    if not any(np.isfinite(means)):
+        return []
     figure, axis = plt.subplots(figsize=(7, 3))
     axis.bar(BAND_ORDER, means, color="#4a7ebb")
     axis.set_xlabel("band")
@@ -170,14 +180,17 @@ def run(
                 metrics_after={
                     "M-PSD-01": None, "M-PSD-02": None, "n_epochs": 0,
                     "band_power_absolute_uv2": {}, "band_power_relative": {},
-                    "aperiodic_fit": [], "alpha_peaks": [], "bands": {},
+                    "aperiodic_fit": [], "alpha_peaks": [], "bands": bands,
                 },
                 duration_s=timer.elapsed, input_hash=fingerprint(data),
                 output_hash=fingerprint(data), software=software_versions(),
             )
             record.duration_s = timer.elapsed
-            return {"available": False, "reason": "无保留 epoch"}, record
-        if len(mne.pick_types(data.info, eeg=True, exclude="bads")) == 0:
+            return {"available": False, "reason": "无保留 epoch", "bands": bands}, record
+        all_eeg_picks = mne.pick_types(data.info, eeg=True, exclude=[])
+        usable_picks = mne.pick_types(data.info, eeg=True, exclude="bads")
+        all_eeg_names = [data.ch_names[index] for index in all_eeg_picks]
+        if len(usable_picks) == 0:
             record = StepRecord(
                 step_id="S12_spectrum", order=order, name="频谱分析", requirement="FR-04",
                 params={"input_kind": "epochs" if isinstance(data, mne.BaseEpochs) else "raw"},
@@ -190,17 +203,39 @@ def run(
                     "M-PSD-01": None, "M-PSD-02": None, "n_fit_available": 0,
                     "truncated_bands": [], "topomap_available": False,
                     "band_power_absolute_uv2": {}, "band_power_relative": {},
-                    "aperiodic_fit": [], "alpha_peaks": [], "bands": {},
+                    "aperiodic_fit": [], "alpha_peaks": [], "bands": bands,
+                    "excluded_bads": all_eeg_names,
+                    "n_excluded_bads": len(all_eeg_names),
                 },
                 duration_s=timer.elapsed, input_hash=fingerprint(data),
                 output_hash=fingerprint(data), software=software_versions(),
             )
             record.duration_s = timer.elapsed
-            return {"available": False, "reason": "无可用 EEG 通道"}, record
-        freqs, psd = _psd(data, config)
-        names = eeg_names(data)
+            return {
+                "available": False, "reason": "无可用 EEG 通道", "bands": bands,
+                "ch_names": [], "excluded_bads": all_eeg_names,
+                "n_excluded_bads": len(all_eeg_names),
+            }, record
+        freqs, psd, names = _psd(data, config, usable_picks)
+        excluded_bads = [name for name in all_eeg_names if name not in set(names)]
+        excluded_note = (
+            f" {len(excluded_bads)} 个坏道未参与频谱：{excluded_bads}。"
+            if excluded_bads else ""
+        )
         psd_eeg = psd
         powers = _band_powers(freqs, psd_eeg, bands)
+        relative_values = {
+            name: [
+                float(value) if np.isfinite(value) else None
+                for value in powers["relative"][name]
+            ]
+            for name in BAND_ORDER
+        }
+        relative_available = any(
+            value is not None
+            for values in relative_values.values()
+            for value in values
+        )
 
         h_freq = float(get(config, "preprocess.bandpass.h_freq"))
         input_is_epoched = bool(meta.get("is_epoched", isinstance(data, mne.BaseEpochs)))
@@ -239,17 +274,17 @@ def run(
         figures: list[dict[str, str]] = []
         if figures_dir is not None:
             figures.extend(_save_psd_figure(freqs, psd_eeg.mean(axis=0), figures_dir))
-            figures.extend(_save_band_figure(powers["relative"], figures_dir))
-            directory = Path(figures_dir)
-            directory.mkdir(parents=True, exist_ok=True)
-            for name in BAND_ORDER:
-                mean_power = powers["relative"][name].mean(axis=0) if powers["relative"][name].size else None
-                per_channel = powers["relative"][name]
-                path = _save_topomap(
-                    per_channel, names, data, f"{name} relative power", directory, name
-                )
-                if path:
-                    figures.append({"kind": "topomap", "path": path, "caption": f"{name} 频段相对功率拓扑图"})
+            if relative_available:
+                figures.extend(_save_band_figure(powers["relative"], figures_dir))
+                directory = Path(figures_dir)
+                directory.mkdir(parents=True, exist_ok=True)
+                for name in BAND_ORDER:
+                    per_channel = powers["relative"][name]
+                    path = _save_topomap(
+                        per_channel, names, data, f"{name} relative power", directory, name
+                    )
+                    if path:
+                        figures.append({"kind": "topomap", "path": path, "caption": f"{name} 频段相对功率拓扑图"})
 
         result = {
             "freqs": freqs.tolist(),
@@ -260,9 +295,7 @@ def run(
             "band_power_absolute_uv2": {
                 name: (powers["absolute"][name] * 1e12).tolist() for name in BAND_ORDER
             },
-            "band_power_relative": {
-                name: powers["relative"][name].tolist() for name in BAND_ORDER
-            },
+            "band_power_relative": relative_values,
             "truncated_bands": truncated,
             "truncation_status": truncation_status,
             "truncation_note": truncation_note,
@@ -270,9 +303,11 @@ def run(
             "backend": fits[0]["backend"] if fits else None,
             "backend_version": fits[0]["backend_version"] if fits else None,
             "alpha_peaks": alpha_peaks,
+            "excluded_bads": excluded_bads,
+            "n_excluded_bads": len(excluded_bads),
             "input_kind": "epochs" if isinstance(data, mne.BaseEpochs) else "raw",
         }
-        status = "ok" if median_r2 is not None else "degraded"
+        status = "ok" if median_r2 is not None and relative_available else "degraded"
         reason = (
             f"PSD 与五频段功率已输出；1/f 拟合后端 {result['backend']} {result['backend_version']}，"
             f"{len(available)}/{len(fits)} 通道拟合可用。"
@@ -282,6 +317,9 @@ def run(
             reason = "1/f 拟合按配置禁用；M-PSD-01/02 标为不可用。"
         elif median_r2 is None:
             reason = "全部通道 1/f 拟合不可用，M-PSD-01/02 标为不可用。"
+        if not relative_available:
+            reason += " 五频段总功率为 0 或 PSD 无正值，相对功率不可用。"
+        reason += excluded_note
         record = StepRecord(
             step_id="S12_spectrum", order=order, name="频谱分析", requirement="FR-04",
             params={
@@ -310,6 +348,8 @@ def run(
                 "truncated_bands": truncated,
                 "truncation_status": truncation_status,
                 "topomap_available": any(item["kind"] == "topomap" for item in figures),
+                "excluded_bads": excluded_bads,
+                "n_excluded_bads": len(excluded_bads),
             },
             figures=figures,
             duration_s=timer.elapsed,
