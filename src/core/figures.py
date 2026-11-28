@@ -26,6 +26,24 @@ def _downsample(data: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     return data[:, ::step], np.arange(n_times)[::step]
 
 
+def save_figure(
+    figure: "plt.Figure",
+    out_dir: str | Path | None,
+    filename: str,
+    caption: str,
+    kind: str = "diagnostic",
+) -> list[dict[str, str]]:
+    """保存一张诊断图并返回 StepRecord.figures 条目。"""
+    if out_dir is None:
+        return []
+    directory = Path(out_dir)
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / filename
+    figure.savefig(path, dpi=90, bbox_inches="tight")
+    plt.close(figure)
+    return [{"kind": kind, "path": str(path), "caption": caption}]
+
+
 def save_comparison(
     before: mne.io.BaseRaw,
     after: mne.io.BaseRaw,

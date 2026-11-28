@@ -1,6 +1,6 @@
 # 01 需求规格（FR / NFR）
 
-版本 v2.1 ｜ 日期 2026-11-27 ｜ 来源：计划书 v0.2 第 4 节 ｜ 状态：已定稿，含待决冲突标注
+版本 v2.7 ｜ 日期 2026-11-27 ｜ 来源：计划书 v0.2 第 4 节 ｜ 状态：已定稿，含待决冲突标注
 
 编号与优先级沿用计划书，不擅自改动。每条需求补充：输入、输出、边界情况、测试名、模块、阶段。
 标注含义：**占位** = 初始值待校准；**未验证** = 尚未实际运行验证；**待决** = 与计划书存在冲突，见 `specs/open-issues.md`，需用户裁决后才改规范。
@@ -36,7 +36,9 @@
   - `tests/test_fr01_io.py::test_fr01_montage_after_normalization`
   - `tests/test_fr01_io.py::test_fr01_eog_channels_identified`
   - `tests/test_fr01_io.py::test_fr01_edf_with_only_bad_acq_skip_annotation_reads_as_no_events`
-- **状态**：**已验证**（2026-11-27，9 项 + 数据可用性 4 项通过）。数据源可达性见 `scripts/fetch_test_data.py`。
+  - `tests/test_data_availability.py::test_fr01_dataset_available_and_readable`
+  - `tests/test_data_availability.py::test_fr01_fetch_script_verify_only_does_not_write_manifest`
+- **状态**：**已验证**（2026-11-27，9 项 + 数据可用性 5 项通过）。数据源可达性见 `scripts/fetch_test_data.py`；`--verify-only` 为严格只读。
 
 ### FR-02 数据体检
 
@@ -59,8 +61,9 @@
   - `tests/test_fr02_healthcheck.py::test_fr02_mhc03_unavailable_when_fewer_than_three_channels`（1/2 通道参数化）
   - `tests/test_fr02_healthcheck.py::test_fr02_mhc03_unavailable_when_variances_equal`
   - `tests/test_fr02_healthcheck.py::test_fr02_epoched_summary_uncomputed_fields_none`
+  - `tests/test_fr02_healthcheck.py::test_fr02_epoched_m_hc_04_matches_summary`
   - `tests/test_fr02_healthcheck.py::test_fr02_effective_duration_uses_configured_flat_fraction`
-- **状态**：**已验证**（2026-11-27，13 项通过）。M-HC-03 在通道数 < 3 或方差全相等时返回 None 并标 unavailable。
+- **状态**：**已验证**（2026-11-27，14 项通过）。M-HC-03 在通道数 < 3 或方差全相等时返回 None 并标 unavailable；已分段输入 M-HC-04 写入 S02 记录。
 
 ### FR-03 预处理
 
@@ -91,7 +94,11 @@
   - `tests/test_fr03_preprocess.py::test_fr03_independent_noise_all_low_correlation_degrades`
   - `tests/test_fr03_preprocess.py::test_fr03_real_epoched_set_analysis_still_runs`
   - `tests/test_fr03_preprocess.py::test_fr03_expert_mode_z_threshold_effective`
-- **状态**：**已验证**（2026-11-27，36 项通过；含全通道判坏降级与已分段输入路径）。ICA 成分分类默认 **ICLabel**，电极位置缺失或通道太少退回规则法（OI-02 已裁决，用户 2026-11-26）；ICLabel 默认路径在阶段 1 落地，FR-12 的并列对比留阶段 5。
+  - `tests/test_fr03_preprocess.py::test_fr03_invalid_ica_components`
+  - `tests/test_fr03_preprocess.py::test_fr03_invalid_epoch_window_and_reject`
+  - `tests/test_fr03_preprocess.py::test_fr03_invalid_ic_threshold`
+  - `tests/test_fr03_preprocess.py::test_fr03_invalid_other_step_params`
+- **状态**：**已验证**（2026-11-27，40 项通过；含全通道判坏降级、已分段输入路径与 4 组非法参数 ParamError）。ICA 成分分类默认 **ICLabel**，电极位置缺失或通道太少退回规则法（OI-02 已裁决，用户 2026-11-26）；ICLabel 默认路径在阶段 1 落地，FR-12 的并列对比留阶段 5。
 
 ### FR-04 频谱分析
 
@@ -115,24 +122,26 @@
   - `tests/test_fr04_spectrum.py::test_fr04_supports_epochs_input`
   - `tests/test_fr04_spectrum.py::test_fr04_aperiodic_fit_uses_adapter_backend`
   - `tests/test_fr04_spectrum.py::test_fr04_epoched_input_truncation_unknown`
+  - `tests/test_fr04_spectrum.py::test_fr04_s12_record_contains_report_sources`
   - `tests/test_fr04_spectral_param.py::test_fr04_spectral_param_backend_is_fooof`
   - `tests/test_fr04_spectral_param.py::test_fr04_spectral_param_adapter_fits_real_psd`
   - `tests/test_fr04_spectral_param.py::test_fr04_spectral_param_adapter_reports_unavailable_on_flat_spectrum`
   - `tests/test_fr04_spectral_param.py::test_fr04_spectral_param_adapter_rejects_empty_input`
-- **状态**：**已验证**（2026-11-27，频谱 9 项 + 适配器 4 项通过）。**频段定义已裁决**（OI-03，用户 2026-11-26）：delta 1–4 / theta 4–8 / alpha 8–12 / beta 12–30 / **gamma 30–40**，gamma 受低通截断须注明。谱参数化改用 **fooof 1.1.1 稳定版 + 适配器封装**（OI-08 已裁决）。**支持 Raw 与 Epochs 两种输入**（OI-24）。
+- **状态**：**已验证**（2026-11-27，频谱 10 项 + 适配器 4 项通过；S12 记录承载报告数值）。**频段定义已裁决**（OI-03，用户 2026-11-26）：delta 1–4 / theta 4–8 / alpha 8–12 / beta 12–30 / **gamma 30–40**，gamma 受低通截断须注明。谱参数化改用 **fooof 1.1.1 稳定版 + 适配器封装**（OI-08 已裁决）。**支持 Raw 与 Epochs 两种输入**（OI-24）。
 
 ### FR-05 ERP 分析
 
 - **优先级**：P1（原文）｜ **阶段**：2 ｜ **模块**：`src/analysis/erp.py` ｜ **规范细化**：02-pipeline.md 第 5 节
 - **验收标准（原文）**：有事件时输出；无事件时该步骤置灰并说明原因。需求列明：按条件平均、基线校正、峰值与潜伏期。
 - **输入**：分段后数据 + 事件条件映射 + `config.erp`（基线窗口、最小 trial 数、峰值搜索窗）。
-- **输出**：各条件平均波形、基线校正参数、峰值幅度与潜伏期、奇偶分半信度、SME；对应步骤记录。
+- **输出**：各条件平均波形、基线来源（`tool_applied` / `input` / `unavailable`）与窗口、峰值幅度与潜伏期、单条件 `per_condition.<cond>.M-ERP-01/02`、顶层跨条件均值、事件语义 `event_semantics`；对应步骤记录。
 - **边界情况**：
   - 无事件 → `status=skipped`，界面置灰，报告 ERP 章节写「无事件标记，未执行」。
   - 某条件 trial 数 < `min_trials`（占位 30）→ 该条件拒绝解读（R-ERP-01）。
+  - 某条件 `per_condition.<cond>.M-ERP-02 > 2.0` 或 `M-ERP-01` 落红档（<0.40）→ 该条件拒绝肯定性峰值句（R-ERP-02 / R-ERP-05），即使跨条件均值未红档。
   - 全部条件 trial 不足 → ERP 数值仍输出但整体标注「数据不足，不予解读」。
   - 峰值搜索窗内无极值 → 峰值记为不可用，不强行取值。
-  - 运动想象数据的事件非刺激锁定 → 报告注明事件语义，不做 ERP 因果表述（见 OI-06）。
+  - 运动想象 / 反应时等事件非刺激锁定 → 报告注明事件语义，不做 ERP 因果表述（见 OI-06）。
 - **测试名**：
   - `tests/test_fr05_erp.py::test_fr05_condition_average_and_baseline`
   - `tests/test_fr05_erp.py::test_fr05_peak_and_latency`
@@ -144,7 +153,10 @@
   - `tests/test_fr05_erp.py::test_fr05_metrics_present`
   - `tests/test_fr05_erp.py::test_fr05_epoched_input_baseline_applied_from_config`
   - `tests/test_fr05_erp.py::test_fr05_baseline_outside_epochs_not_applied`
-- **状态**：**已验证**（2026-11-27，10 项通过）。P1 功能被 P0 的 FR-08 报告依赖，见 OI-04。
+  - `tests/test_fr05_erp.py::test_fr05_raw_baseline_source_is_tool_applied`
+  - `tests/test_fr05_erp.py::test_fr05_per_condition_metrics_and_mean`
+  - `tests/test_fr05_erp.py::test_fr05_event_semantics`
+- **状态**：**已验证**（2026-11-27，13 项通过）。P1 功能被 P0 的 FR-08 报告依赖，见 OI-04。
 
 ### FR-06 透明度开关
 
@@ -165,7 +177,10 @@
   - `tests/test_fr06_transparency.py::test_fr06_expert_allows_param_edit`
   - `tests/test_fr06_transparency.py::test_fr06_streamlit_app_smoke`
   - `tests/test_fr06_transparency.py::test_fr06_streamlit_end_to_end`
-- **状态**：**已验证**（2026-11-27，7 项通过，含 AppTest 端到端）。
+  - `tests/test_fr06_transparency.py::test_fr06_streamlit_toggles_off_hide_sections`
+  - `tests/test_fr06_transparency.py::test_fr06_expert_controls_cover_all_steps`
+  - `tests/test_fr06_transparency.py::test_fr06_invalid_expert_param_shows_readable_error`
+- **状态**：**已验证**（2026-11-27，10 项通过；含 S03–S13 图表非空、专家全参数映射、非法参数可读提示、AppTest 解读/导出）。
 
 ### FR-07 质量评估
 
@@ -190,7 +205,9 @@
   - `tests/test_fr07_metrics.py::test_fr07_coverage_on_physionet`
   - `tests/test_fr07_metrics.py::test_fr07_rating_boundaries_for_every_metric`
   - `tests/test_fr07_metrics.py::test_fr07_m_hc_02_yellow_upper_bound_is_two`
-- **状态**：**已验证**（2026-11-27，25 项通过，含逐指标端点参数化）。除 reject 外全部阈值为**占位、未校准**（逐项标记见 03-validation §3）。
+  - `tests/test_fr07_metrics.py::test_fr07_epoched_m_hc_04_rated_and_r_hc_02_consistent`
+  - `tests/test_fr07_metrics.py::test_fr07_erp_metrics_labeled_cross_condition_mean`
+- **状态**：**已验证**（2026-11-27，27 项通过，含逐指标端点参数化）。除 reject 外全部阈值为**占位、未校准**（逐项标记见 03-validation §3）。
 
 ### FR-08 报告导出
 
@@ -211,7 +228,19 @@
   - `tests/test_fr08_report.py::test_fr08_limitations_section_present`
   - `tests/test_fr08_report.py::test_fr08_pdf_export`
   - `tests/test_fr08_report.py::test_fr08_report_without_erp_section_noted`
-- **状态**：**已验证**（2026-11-27，6 项通过）。PDF 采用 xhtml2pdf 0.2.17（OI-11 已处置）。
+  - `tests/test_fr08_report.py::test_fr08_erp_baseline_and_event_semantics_noted`
+  - `tests/test_fr08_report.py::test_fr08_required_sections_content`
+  - `tests/test_fr08_report.py::test_fr08_report_fails_on_section_tamper`
+  - `tests/test_fr08_report.py::test_fr08_report_fails_when_metric_source_is_none`
+  - `tests/test_fr08_report.py::test_fr08_interpretation_and_limitations_separated`
+  - `tests/test_fr08_report.py::test_fr08_iclabel_disclosure_in_report`
+  - `tests/test_fr08_report.py::test_fr08_audit_chain_records`
+  - `tests/test_fr08_report.py::test_fr08_inplace_erp_peak_tamper_fails`
+  - `tests/test_fr08_report.py::test_fr08_inplace_exponent_tamper_fails`
+  - `tests/test_fr08_report.py::test_fr08_inplace_band_absolute_tamper_fails`
+  - `tests/test_fr08_report.py::test_fr08_inplace_band_relative_tamper_fails`
+  - `tests/test_fr08_report.py::test_fr08_epoched_health_note`
+- **状态**：**已验证**（2026-11-27，18 项通过）。PDF 采用 xhtml2pdf 0.2.17（OI-11 已处置）；ERP 章节注明基线来源与事件语义；报告含 S15/S16 审计记录；新增 4 项原地篡改与 1 项已分段 M-HC-04 注记。
 
 ### FR-09 规则化解读
 
@@ -223,6 +252,7 @@
   - 触发条件不满足 → 不输出该句，不输出空句。
   - 拒绝条件满足 → 输出拒绝句，且抑制同主题的肯定性解读。
   - 证据字段缺失 → 拒绝解读，不得用默认值填充。
+  - 证据的 `metric_id` 必须是 04-interpretation §1 登记的 18 项指标或合法派生路径，且 `field` 可解析出与 `value` 一致的值（审查 02 M7）。
   - 模板渲染后仍含禁用词 → 视为缺陷，测试断言失败。
   - 同一输入多次运行 → 输出完全一致（规则确定性）。
 - **测试名**：
@@ -235,26 +265,38 @@
   - `tests/test_fr09_interpret.py::test_fr09_forbidden_check_is_strict`
   - `tests/test_fr09_interpret.py::test_fr09_conditional_forbidden_semantics`
   - `tests/test_fr09_interpret.py::test_fr09_engine_uses_copy_safe_config`
-  - `tests/test_fr09_rules.py` — 25 条规则各一（`test_rule_hc_01` … `test_rule_lim_07`，完整清单见 traceability.md）
-- **状态**：**已验证**（2026-11-27，34 项通过：框架 9 + 逐规则 25）。
+  - `tests/test_fr09_interpret.py::test_fr09_evidence_paths_resolve`
+  - `tests/test_fr09_interpret.py::test_fr09_interpret_step_record`
+  - `tests/test_fr09_rules.py` — 26 条规则各一（`test_rule_hc_01` … `test_rule_lim_07`，完整清单见 traceability.md）；其中 24 条为已实现规则，R-DL-01/02 为阶段 5 占位（仅断言不输出）
+- **状态**：**已验证**（2026-11-27，38 项通过：框架 11 + 逐规则用例 26 + 1 边界）；逐规则用例中 24 条为已实现规则，R-DL-01/02 为阶段 5 占位（仅断言不输出）。
 
 ### FR-10 复现包导出
 
 - **优先级**：P0 ｜ **阶段**：3 ｜ **模块**：`src/export/repro.py` ｜ **规范细化**：05-ui-report.md 第 3 节
 - **验收标准（原文）**：含配置文件、环境版本、随机种子、复现脚本；在干净环境重跑，指标一致。
 - **输入**：配置快照 + `requirements.lock.txt` + 步骤记录 + 输入文件哈希 + 随机种子。
-- **输出**：zip 复现包，含 `config.yaml`、`environment.txt`、`seed.txt`、`reproduce.py`、`manifest.json`（输入哈希、软件版本、权重哈希若启用 DL）、`README.md`。
+- **输出**：zip 复现包，含 `config.yaml`、`environment.txt`、`seed.txt`、`reproduce.py`、`fetch_input.py`、`manifest.json`（输入哈希、来源 URL 或 `local_file` 标记、软件版本、权重哈希若启用 DL）、`README.md`。
 - **边界情况**：
-  - 输入数据不入库 → 复现包只存哈希与获取脚本，不存原始数据（版权与体积）。
+  - 输入数据不入库 → 复现包只存哈希 + 获取脚本 + 来源 URL，不存原始数据（版权与体积）。
+  - 公开数据集 → `fetch_input.py` 按 manifest 的 URL 下载并校验 SHA256（含 `.fdt` 伴随文件）；本地/派生文件 → 打印放置与 `--check` 校验指引。
+  - `requirements.lock.txt` 只含第三方依赖，不含本项目 editable 行或本机绝对路径；包内文件不得写入本机路径。
   - 「指标一致」需定义容差 → 见 OI-12，当前**待决**，暂按相对误差 ≤ 1e-6 占位。
   - 干净环境缺依赖 → 复现脚本先校验 lock 版本再运行，不一致则停止并提示。
   - 启用 DL → 权重版本与哈希必须写入 manifest（P7）。
+  - 未调用 ICLabel（已分段/ICA 跳过/规则法）→ manifest `dl_weights` 写 `{"status": "not_used", "reason": ...}`，不得为 `null`。
 - **测试名**：
   - `tests/test_fr10_repro.py::test_fr10_repro_bundle_contents`
-  - `tests/test_fr10_repro.py::test_fr10_clean_env_rerun_consistent`
   - `tests/test_fr10_repro.py::test_fr10_input_hash_recorded`
   - `tests/test_fr10_repro.py::test_fr10_dependency_mismatch_stops`
-- **状态**：**已验证**（2026-11-27，4 项通过）。干净 venv 重跑指标一致、解读文本一致；容差仍为占位（OI-12）。
+  - `tests/test_fr10_repro.py::test_fr10_input_source_for_public_dataset`
+  - `tests/test_fr10_repro.py::test_fr10_fetch_input_local_and_check`
+  - `tests/test_fr10_repro.py::test_fr10_fetch_input_downloads_and_verifies`
+  - `tests/test_fr10_repro.py::test_fr10_no_machine_paths_in_bundle`
+  - `tests/test_fr10_repro.py::test_fr10_isolated_clean_env_rerun_consistent`
+  - `tests/test_fr10_repro.py::test_fr10_manifest_audit_chain`
+  - `tests/test_fr10_repro.py::test_fr10_manifest_dl_weights`
+  - `tests/test_fr10_repro.py::test_fr10_manifest_dl_weights_not_used`
+- **状态**：**已验证**（2026-11-27，11 项通过）。隔离目录从包内 lock 安装并重跑，指标一致、解读文本一致；manifest 记录 S01–S16，S17_repro 随返回值提供；未调用 ICLabel 时写 `not_used`；容差仍为占位（OI-12）。
 
 ### FR-11 输入限制与错误提示
 
@@ -272,7 +314,8 @@
   - `tests/test_fr11_input_limits.py::test_fr11_corrupt_file_message`
   - `tests/test_fr11_input_limits.py::test_fr11_empty_file_message`
   - `tests/test_fr11_input_limits.py::test_fr11_non_ascii_path`
-- **状态**：**部分已验证**（2026-11-27）：6 项读取错误提示 + 8 项脆弱输入探针通过；大小上限 200 MB 仍为占位（OI-13）；界面校验留阶段 4（OI-14）。
+  - `tests/test_fr11_fragile_inputs.py::test_fr11_expert_invalid_param_readable_error`（4 参数化）
+- **状态**：**部分已验证**（2026-11-27）：6 项读取错误提示 + 12 项脆弱/非法参数探针通过（共 18 项）；大小上限 200 MB 仍为占位（OI-13）；**阶段 4 完整验收未实现**。
 
 ### FR-12 ICA 成分分类方法可选
 
@@ -291,7 +334,10 @@
   - `tests/test_fr12_ic_methods.py::test_fr12_side_by_side_report`
   - `tests/test_fr12_ic_methods.py::test_fr12_fallback_without_montage`
   - `tests/test_fr12_ic_methods.py::test_fr12_model_name_and_version_recorded`
-- **状态**：未实现（阶段 5）。依赖已安装（mne-icalabel 0.10.0 + onnxruntime 1.32.0），**权重下载与推理尚未实测**。
+  - `tests/test_fr12_ic_methods.py::test_fr12_iclabel_weight_pinned`
+  - `tests/test_fr12_ic_methods.py::test_fr12_iclabel_fallback_8_to_15_channels`
+  - `tests/test_fr12_ic_methods.py::test_fr12_input_band_disclosed`
+- **状态**：**部分已验证**（2026-11-27）：默认 ICLabel 推理可用，权重文件可定位并写入 S09/manifest，8–15 通道降级与输入频带披露有测试；**阶段 5 未实现**：ICLabel vs 规则法并列对照与人工金标准准确率验证。
 
 ### FR-13 可选深度学习去噪
 
@@ -331,8 +377,8 @@
 - **可检验化**：从启动界面到导出报告，全部操作可通过界面控件完成；默认配置下不需要编辑任何文件或命令行参数。
 - **输入**：上传文件 + 一次「一键分析」点击。**输出**：完整报告 + 复现包。
 - **边界情况**：专家模式为可选路径，不得成为默认流程的前置条件；错误提示必须是自然语言而非 traceback。
-- **测试名**：`tests/test_nfr02_usability.py::test_nfr02_no_code_full_flow`（阶段 3/4，界面端到端）
-- **状态**：未实现（阶段 3–4）。
+- **测试名**：`tests/test_nfr02_usability.py::test_nfr02_no_code_full_flow`（阶段 4 正式验收，计划项）；阶段 3 旁证（已通过，不作为正式验收）：`tests/test_fr06_transparency.py::test_fr06_streamlit_end_to_end`
+- **状态**：**未实现（阶段 4 正式验收）**。阶段 3 已实现界面流程并通过上述 AppTest 旁证；正式验收测试尚未落地，不得提前勾选完成。
 
 ### NFR-03 可复现
 
@@ -341,7 +387,7 @@
 - **输入**：同一文件 + 同一配置 + 同一 lock 环境。**输出**：两次运行的指标与解读。
 - **边界情况**：ICA 等含随机性的步骤必须显式传种子；BLAS 多线程导致的浮点差异需在容差内；跨平台一致性不作为验收目标（未验证）。
 - **测试名**：计划（阶段 4）：`tests/test_nfr03_reproducibility.py`；阶段 1 已落地 `tests/test_fr03_preprocess.py::test_fr03_reproducible_two_runs`
-- **状态**：**部分已验证**（阶段 1 步骤链两次运行一致；全流程待阶段 4）。
+- **状态**：**部分已验证**（阶段 1 步骤链两次运行一致；阶段 4 全流程完整验收未实现）。
 
 ### NFR-04 可维护
 
@@ -350,7 +396,7 @@
 - **输入**：单步所需数据与参数。**输出**：新数据对象 + 步骤记录。
 - **边界情况**：不得在步骤函数内直接渲染界面或写报告；副作用（落盘图）集中在导出层。
 - **测试名**：计划（阶段 4）：`tests/test_nfr04_maintainability.py`；已落地 `tests/test_fr03_preprocess.py::test_fr03_steps_do_not_mutate_input`；文档一致性 `tests/test_nfr04_docs_consistency.py::test_nfr04_matrix_test_names_exist`、`::test_nfr04_rule_count_matches_spec`、`::test_nfr04_config_calibration_flags_match_spec`、`::test_nfr04_forbidden_words_match_spec`、`::test_nfr04_rule_templates_avoid_forbidden_words`、`::test_nfr04_conditional_forbidden_words_match_spec`
-- **状态**：**部分已验证**（陷波/带通/重参考不修改输入；文档一致性 6 项通过；其余步骤待补）。
+- **状态**：**部分已验证**（陷波/带通/重参考不修改输入；文档一致性 6 项通过；其余步骤待补；阶段 4 完整验收未实现）。
 
 ---
 
@@ -374,3 +420,9 @@
 | 2026-11-26 | v1.2 | FR-03 状态由「待决 OI-02」改为已裁决：默认 ICLabel，电极位置缺失或通道太少退回规则法；ICLabel 默认路径提前到阶段 1，FR-12 并列对比仍留阶段 5 | 用户 2026-11-26 裁决 OI-02 | FR-03、FR-12 的阶段划分；**优先级与验收标准原文未改动** |
 | 2026-11-26 | v2.0 | 落实用户裁决：FR-02 输出字段改名为 `raw_screen_*` 且初筛不评级；FR-03 已分段输入改为整链不预处理、阶段 2 须支持 Epochs；FR-04 gamma 定为 30–40 且改用 fooof 1.1.1 + 适配器；FR-07 指标总数 17→18；FR-08 报告支持没有 ERP 部分、已分段须注明无法评价预处理质量 | 用户 2026-11-26 裁决 OI-03/04/08/23/24/25；计划书 v0.2 第 6.1 节 ICA 指标改为 5 项 | FR-02/03/04/07/08；**FR-08 验收标准实质放宽（ERP 章节可省略）**，已记录原因与影响 |
 | 2026-11-27 | v2.1 | 审查 01 L3：各 FR/NFR 状态与矩阵对齐（FR-01/02/03/04/05/07 已验证；FR-11、NFR-03/04 部分已验证；其余未实现）；同步 FR-01/02/03/04/05/07 测试名，删除不存在的 `test_fr07_rag_rating_and_thresholds`；NFR-03/04 的全流程测试标为计划项 | 审查 01 L3/M2 指出 01-requirements 状态与矩阵不一致、部分测试名不存在 | 各需求的「状态」行与测试清单；**验收标准原文未改动** |
+| 2026-11-27 | v2.2 | 审查 02 批次 1（S1/M8/L4）：FR-10 输出补 `fetch_input.py`，边界补来源 URL/`local_file`、lock 不含 editable/绝对路径、包内无本机路径；测试名 4→8（新增公开来源、获取脚本下载/校验、无本机路径、隔离目录重跑）；FR-01 新增 `--verify-only` 只读回归测试 | 审查 02 S1/M8/L4 指出锁文件/复现包写死本机路径、缺来源与获取脚本、校验脚本改写 tracked 清单 | FR-10 输出、边界、测试清单；FR-01 测试与状态；**验收标准原文未改动** |
+| 2026-11-27 | v2.3 | 审查 02 批次 2（M3/M5/M6/M7）：FR-05 输出补基线来源、单条件指标、事件语义，边界补低信度拒绝；FR-09 边界补证据路径合法性与可解析校验，规则 25→26；测试清单同步新增（FR-02/04/07/08 各补 1~2 项） | 审查 02 M3 口径混写、M5 基线误标、M6 低信度肯定句、M7 不存在证据编号 | FR-05、FR-09；**验收标准原文未改动** |
+| 2026-11-27 | v2.4 | 审查 02 批次 3：FR-12 状态改为部分已验证，新增权重固定、8–15 通道降级、输入频带披露测试；FR-08 补 6 项报告内容/全量交叉校验/审计链测试；FR-09 补 S15 记录测试；FR-10 补 manifest 审计链测试 | 默认流程已调用 ICLabel 推理；M1/M2/M13 要求报告必需内容、全章节校验与 17 步审计 | FR-08/09/10/12 状态与测试清单；**验收标准原文未改动** |
+| 2026-11-27 | v2.5 | 审查 02 批次 4（M9/M10/M11/L2）：FR-06 补每步图表、专家全参数映射、非法参数可读提示、开关隐藏与 AppTest 解读/导出测试；状态 8→10 项 | 每步图缺失、专家控件不全、非法参数 traceback、UI 无解读/进度 | FR-06 测试清单与状态；**验收标准原文未改动** |
+| 2026-11-27 | v2.6 | 审查 02 批次 5（L3）：FR-06 计数经 `pytest --collect-only` 复核为 10 项；NFR-02 改为「未实现（阶段 4 正式验收）」，阶段 3 AppTest 仅作旁证、不提前勾选；FR-09 明确 26 条规则中 24 条已实现、R-DL-01/02 为阶段 5 占位；FR-11/12 与 NFR-03/04 补「阶段 4/5 完整验收未实现」 | 文档计数字段与实际 collect-only 对齐；避免把阶段 5 占位规则计入已实现，避免提前声称 NFR-02 通过 | FR-06/09/11/12、NFR-02/03/04 状态；**验收标准原文未改动** |
+| 2026-11-27 | v2.7 | 审查 02 复核 M2/M12：FR-08 补 4 项原地篡改 + 1 项已分段 M-HC-04 注记测试（13→18）；FR-10 补未调用 ICLabel 的 `dl_weights=not_used` 测试（10→11） | 复核发现共享引用导致原地篡改静默通过、M-HC-04 注记缺失、manifest 仅 `null` | FR-08/FR-10 测试清单与状态；**验收标准原文未改动** |

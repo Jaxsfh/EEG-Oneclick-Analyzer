@@ -12,8 +12,11 @@ from __future__ import annotations
 import mne
 import pytest
 
+from copy import deepcopy
+
 from core.pipeline import run_pipeline
 from core.step_record import VALID_STATUS
+from preprocess.filters import ParamError
 from reading.loader import InputError
 
 pytestmark = pytest.mark.requires_data
@@ -118,3 +121,24 @@ def test_fr11_probe_all_flat_runs(make_synthetic_raw, tmp_path, default_config):
     assert result.record("S07_rereference").status == "degraded"
     assert result.record("S12_spectrum").status == "degraded"
     assert result.record("S14_metrics").status == "ok"
+
+@pytest.mark.parametrize(
+    "dotted,value,needle",
+    [
+        ("preprocess.ica.n_components", 0, "ICA 成分数"),
+        ("preprocess.epoch.tmin", 0.8, "tmin"),
+        ("preprocess.epoch.reject_peak_to_peak_uv", -100, "峰峰值"),
+        ("dl.ic_threshold", 2.0, "ICLabel 剔除阈值"),
+    ],
+)
+def test_fr11_expert_invalid_param_readable_error(short_edf, default_config, dotted, value, needle):
+    """审查 02 M11：FR-11 边界下非法专家参数应为可读 ParamError，不得抛原生异常。"""
+    config = deepcopy(default_config)
+    node = config
+    parts = dotted.split(".")
+    for part in parts[:-1]:
+        node = node[part]
+    node[parts[-1]] = value
+    with pytest.raises(ParamError) as excinfo:
+        run_pipeline(short_edf, config)
+    assert needle in str(excinfo.value)

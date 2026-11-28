@@ -16,23 +16,25 @@ import pytest
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = PROJECT_ROOT / "scripts" / "compare_reference.py"
-REPORT = PROJECT_ROOT / "outputs" / "reference_comparison.json"
 REFERENCE = PROJECT_ROOT / "outputs" / "eeglab_reference.json"
 
 
 @pytest.fixture(scope="module")
-def comparison(subprocess_env) -> dict:
+def comparison(subprocess_env, tmp_path_factory) -> dict:
     if not REFERENCE.exists():
         pytest.skip("EEGLAB 参考结果缺失，先运行 scripts/eeglab_reference.m")
     if not (PROJECT_ROOT / "data/raw/eeglab_sample/eeglab_data.set").exists():
         pytest.skip("测试数据缺失，先运行 scripts/fetch_test_data.py")
+    report = tmp_path_factory.mktemp("reference_comparison") / "comparison.json"
     completed = subprocess.run(
-        [sys.executable, str(SCRIPT)], capture_output=True, text=True,
-        cwd=str(PROJECT_ROOT), timeout=900, env=subprocess_env,
+        [sys.executable, str(SCRIPT), "--output", str(report)],
+        capture_output=True, text=True, cwd=str(PROJECT_ROOT), timeout=900,
+        env={**subprocess_env, "PYTHONIOENCODING": "utf-8"},
+        encoding="utf-8", errors="replace",
     )
     if completed.returncode != 0:
         pytest.fail(f"对照脚本失败：{completed.stderr[-800:]}")
-    return json.loads(REPORT.read_text(encoding="utf-8"))
+    return json.loads(report.read_text(encoding="utf-8"))
 
 
 def test_erp_peak_latency_vs_reference(comparison):

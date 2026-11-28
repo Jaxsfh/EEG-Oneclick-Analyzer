@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import platform
 import time
@@ -13,6 +14,20 @@ import numpy as np
 import scipy
 
 VALID_STATUS = ("ok", "skipped", "degraded", "disabled", "failed")
+
+
+def _snapshot(value: Any) -> Any:
+    """记录快照：优先深拷贝；不可拷贝对象保留引用，容器仍独立。"""
+    try:
+        return copy.deepcopy(value)
+    except Exception:
+        if isinstance(value, dict):
+            return {key: _snapshot(item) for key, item in value.items()}
+        if isinstance(value, list):
+            return [_snapshot(item) for item in value]
+        if isinstance(value, tuple):
+            return tuple(_snapshot(item) for item in value)
+        return value
 
 
 @dataclass
@@ -37,6 +52,10 @@ class StepRecord:
             raise ValueError(f"非法步骤状态：{self.status}")
         if self.status in ("skipped", "degraded", "disabled", "failed") and not self.reason:
             raise ValueError(f"{self.step_id} 状态为 {self.status} 时必须写明 reason")
+        self.params = _snapshot(self.params)
+        self.metrics_before = _snapshot(self.metrics_before)
+        self.metrics_after = _snapshot(self.metrics_after)
+        self.figures = _snapshot(self.figures)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

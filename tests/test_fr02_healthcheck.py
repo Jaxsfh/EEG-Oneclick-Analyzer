@@ -158,6 +158,16 @@ def test_fr02_epoched_summary_uncomputed_fields_none(epoched_set, default_config
     }
 
 
+def test_fr02_epoched_m_hc_04_matches_summary(epoched_set, default_config):
+    """审查 02 M12：已分段输入的 M-HC-04 必须写入 S02 记录并与摘要一致。"""
+    from core.pipeline import run_pipeline
+
+    result = run_pipeline(epoched_set, default_config)
+    record = result.record("S02_healthcheck")
+    assert record.metrics_after["M-HC-04"] == result.summary["effective_duration_s"]
+    assert result.summary["effective_duration_s"] > 0
+
+
 def test_fr02_effective_duration_uses_configured_flat_fraction(make_synthetic_raw):
     """审查 01 M8：有效时长的平坦通道占比阈值来自 config，且改动确实生效。"""
     raw = make_synthetic_raw(n_channels=4, duration=10.0, kind="noise")

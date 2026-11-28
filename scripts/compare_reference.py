@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import sys
 from pathlib import Path
@@ -42,6 +43,14 @@ def find_peak(peaks, channel: str) -> dict | None:
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser(description="与 EEGLAB 参考结果对照（FR-05/03-validation 2.2）")
+    parser.add_argument(
+        "--output",
+        default=str(PROJECT_ROOT / "outputs" / "reference_comparison.json"),
+        help="对照结果输出路径（默认写入 outputs/reference_comparison.json）",
+    )
+    args = parser.parse_args()
+
     mne.set_log_level("ERROR")
     if not REFERENCE.exists():
         print(f"[FAIL] 参考结果缺失：{REFERENCE}。先运行 scripts/eeglab_reference.m")
@@ -109,7 +118,8 @@ def main() -> int:
             "因此峰值差异属预期，本对照用于量化差异并核查量级与符号是否合理，不宣称数值一致。"
         ),
     }
-    out = PROJECT_ROOT / "outputs" / "reference_comparison.json"
+    out = Path(args.output)
+    out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"compared {len(compared)} channel-condition pairs")
     print(json.dumps(report["summary"], ensure_ascii=False, indent=1))

@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -92,3 +94,24 @@ def test_fr01_dataset_available_and_readable(rel_path: str) -> None:
         assert n_times > 0
     else:
         pytest.fail(f"未知的测试文件类型: {rel_path}")
+
+
+@pytest.mark.requires_data
+def test_fr01_fetch_script_verify_only_does_not_write_manifest(subprocess_env) -> None:
+    """L4：--verify-only 必须严格只读，不得重写受版本控制的清单。"""
+    missing = [rel for rel in FILES if not (PROJECT_ROOT / rel).exists()]
+    if missing:
+        pytest.skip(f"测试数据未缓存：{missing}；请先运行 fetch_test_data.py")
+
+    before = MANIFEST_PATH.read_bytes()
+    before_mtime = MANIFEST_PATH.stat().st_mtime_ns
+    completed = subprocess.run(
+        [sys.executable, str(PROJECT_ROOT / "scripts" / "fetch_test_data.py"), "--verify-only"],
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
+        cwd=str(PROJECT_ROOT), timeout=600,
+        env={**subprocess_env, "PYTHONIOENCODING": "utf-8"},
+    )
+    assert completed.returncode == 0, (completed.stdout + completed.stderr)[-1500:]
+    assert "ALL OK" in completed.stdout
+    assert MANIFEST_PATH.read_bytes() == before, "verify-only 重写了 test_data_manifest.json"
+    assert MANIFEST_PATH.stat().st_mtime_ns == before_mtime

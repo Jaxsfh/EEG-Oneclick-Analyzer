@@ -336,8 +336,11 @@ def main() -> int:
             errors.append(f"{rel}: read failed: {type(err).__name__}: {err}")
             log(f"[ERROR] {errors[-1]}")
 
-    save_manifest(manifest)
-    log(f"\nmanifest saved: {MANIFEST_PATH}")
+    if args.verify_only:
+        log("\nverify-only: manifest unchanged (read-only mode)")
+    else:
+        save_manifest(manifest)
+        log(f"\nmanifest saved: {MANIFEST_PATH}")
 
     if errors:
         log(f"\nFAILED with {len(errors)} error(s):")

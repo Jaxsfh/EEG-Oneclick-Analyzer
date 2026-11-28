@@ -16,10 +16,63 @@ def test_fr05_condition_average_and_baseline(eeglab_pipeline):
     assert set(erp["conditions"]) == {"rt", "square"}
     assert erp["baseline"] == [-0.2, 0.0]
     assert erp["baseline_applied"] == [-0.2, 0.0]
-    assert erp["baseline_source"] == "input"
+    assert erp["baseline_source"] == "tool_applied"
     for condition in erp["conditions"].values():
         assert condition["n_trials"] > 0
         assert condition["peaks"]
+
+
+def test_fr05_raw_baseline_source_is_tool_applied(eeglab_pipeline):
+    """审查 02 M5：Raw 经 S11 施加基线，S13/报告不得误标为 input。"""
+    erp = eeglab_pipeline.analysis["erp"]
+    epoch_record = eeglab_pipeline.record("S11_epoch")
+    erp_record = eeglab_pipeline.record("S13_erp")
+    assert erp["baseline_source"] == "tool_applied"
+    assert erp["baseline_applied_by_tool"] is True
+    assert epoch_record.params["baseline_source"] == "tool_applied"
+    assert epoch_record.params["baseline_applied_by_tool"] is True
+    assert erp_record.params["baseline_source"] == "tool_applied"
+    assert erp_record.metrics_after["baseline_source"] == "tool_applied"
+
+
+def test_fr05_per_condition_metrics_and_mean(eeglab_pipeline):
+    """审查 02 M3：顶层为跨条件均值，单条件值独立存于 per_condition。"""
+    erp = eeglab_pipeline.analysis["erp"]
+    record = eeglab_pipeline.record("S13_erp")
+    assert erp["aggregation"] == "mean_across_conditions"
+    assert set(erp["per_condition"]) == {"rt", "square"}
+    for condition, values in erp["per_condition"].items():
+        assert values["M-ERP-01"] == erp["conditions"][condition]["split_half_reliability"]
+        assert values["M-ERP-02"] == erp["conditions"][condition]["sme_uv"]
+        assert record.metrics_after["per_condition"][condition]["M-ERP-01"] == values["M-ERP-01"]
+        assert record.metrics_after["per_condition"][condition]["peaks"] == erp["conditions"][condition]["peaks"]
+    reliabilities = [
+        values["M-ERP-01"] for values in erp["per_condition"].values()
+        if values["M-ERP-01"] is not None
+    ]
+    smes = [
+        values["M-ERP-02"] for values in erp["per_condition"].values()
+        if values["M-ERP-02"] is not None
+    ]
+    assert record.metrics_after["M-ERP-01"] == pytest.approx(sum(reliabilities) / len(reliabilities))
+    assert record.metrics_after["M-ERP-02"] == pytest.approx(sum(smes) / len(smes))
+
+
+def test_fr05_event_semantics(eeglab_pipeline, physionet_pipeline):
+    """审查 02 M6：事件语义必须随 ERP 结果输出。"""
+    eeglab = eeglab_pipeline.analysis["erp"]["event_semantics"]
+    assert eeglab["kind"] == "mixed_reaction_time"
+    assert eeglab["stimulus_locked"] is False
+    assert "反应锁定" in eeglab["note"]
+    assert "反应时" in eeglab["conditions"]["rt"]
+    assert "刺激锁定" in eeglab["conditions"]["square"]
+
+    physionet = physionet_pipeline.analysis["erp"]["event_semantics"]
+    assert physionet["kind"] == "motor_imagery"
+    assert physionet["stimulus_locked"] is False
+    assert "运动想象" in physionet["note"]
+    assert "非刺激锁定" in physionet["note"]
+    assert set(physionet["conditions"]) == {"T0", "T1", "T2"}
 
 
 def test_fr05_epoched_input_baseline_applied_from_config(epoched_set, default_config):
@@ -29,7 +82,7 @@ def test_fr05_epoched_input_baseline_applied_from_config(epoched_set, default_co
     before = data.get_data().copy()
 
     result, record = run(data, default_config, order=13, meta=meta)
-    assert record.params["baseline_source"] == "config"
+    assert record.params["baseline_source"] == "tool_applied"
     assert record.params["baseline_applied_by_tool"] is True
     assert result["baseline_applied"] == [-0.2, 0.0]
     assert np.array_equal(before, data.get_data())

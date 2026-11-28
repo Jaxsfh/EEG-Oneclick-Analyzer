@@ -14,7 +14,9 @@ import numpy as np
 
 from analysis.spectral_param import fit_aperiodic
 from core.config import get
+from core.figures import save_figure
 from core.step_record import StepRecord, Timer, fingerprint, software_versions
+from preprocess.filters import ParamError
 from reading.loader import eeg_names
 
 BAND_ORDER = ("delta", "theta", "alpha", "beta", "gamma")
@@ -82,6 +84,40 @@ def _save_topomap(
     return str(path)
 
 
+def _save_psd_figure(
+    freqs: np.ndarray, psd: np.ndarray, out_dir: str | Path | None
+) -> list[dict[str, str]]:
+    if out_dir is None:
+        return []
+    import matplotlib.pyplot as plt
+
+    figure, axis = plt.subplots(figsize=(8, 3))
+    axis.semilogy(freqs, psd, linewidth=1.0)
+    axis.set_xlabel("frequency (Hz)")
+    axis.set_ylabel("PSD (V^2/Hz)")
+    axis.set_title("平均 PSD")
+    return save_figure(figure, out_dir, "S12_psd.png", "平均 PSD（V²/Hz）")
+
+
+def _save_band_figure(
+    relative: dict[str, np.ndarray], out_dir: str | Path | None
+) -> list[dict[str, str]]:
+    if out_dir is None:
+        return []
+    import matplotlib.pyplot as plt
+
+    means = [
+        float(np.mean(relative[band])) if relative[band].size else 0.0
+        for band in BAND_ORDER
+    ]
+    figure, axis = plt.subplots(figsize=(7, 3))
+    axis.bar(BAND_ORDER, means, color="#4a7ebb")
+    axis.set_xlabel("band")
+    axis.set_ylabel("relative power")
+    axis.set_title("五频段平均相对功率")
+    return save_figure(figure, out_dir, "S12_band_power.png", "五频段平均相对功率")
+
+
 def run(
     data: Any,
     config: dict[str, Any],
@@ -90,12 +126,52 @@ def run(
     figures_dir: str | Path | None = None,
 ) -> tuple[dict[str, Any], StepRecord]:
     with Timer() as timer:
+        fmin = float(get(config, "spectrum.fmin"))
+        fmax = float(get(config, "spectrum.fmax"))
+        window_s = float(get(config, "spectrum.window_s"))
+        nyquist = float(data.info["sfreq"]) / 2
+        if not 0 < fmin < fmax <= nyquist:
+            raise ParamError(
+                f"频谱参数非法：要求 0 < fmin < fmax ≤ Nyquist({nyquist:.1f} Hz)，"
+                f"当前 fmin={fmin}, fmax={fmax}。请修改后重试。"
+            )
+        if window_s <= 0:
+            raise ParamError(
+                f"频谱 Welch 窗长必须大于 0 s，当前为 {window_s}。请修改后重试。"
+            )
+        bands = {name: list(get(config, f"spectrum.bands.{name}")) for name in BAND_ORDER}
+        for name, (low, high) in bands.items():
+            if not low < high:
+                raise ParamError(
+                    f"频段 {name} 范围非法：{low}–{high} Hz，要求 low < high。"
+                )
+        spectral_enabled = bool(get(config, "spectrum.spectral_param.enabled"))
+        peak_threshold = float(get(config, "spectrum.spectral_param.peak_threshold"))
+        max_n_peaks = int(get(config, "spectrum.spectral_param.max_n_peaks"))
+        width_limits = list(get(config, "spectrum.spectral_param.peak_width_limits"))
+        alpha_low, alpha_high = get(config, "spectrum.spectral_param.alpha_peak_search")
+        if peak_threshold < 0:
+            raise ParamError("1/f 拟合峰阈值必须 ≥ 0。")
+        if max_n_peaks < 1:
+            raise ParamError("1/f 拟合最大峰数必须 ≥ 1。")
+        if len(width_limits) != 2 or not width_limits[0] < width_limits[1]:
+            raise ParamError(f"峰宽范围非法：{width_limits}，要求 low < high。")
+        if not (fmin <= alpha_low < alpha_high <= fmax):
+            raise ParamError(
+                f"alpha 峰搜索范围 {alpha_low}–{alpha_high} Hz 必须落在 "
+                f"频谱范围 {fmin}–{fmax} Hz 内。"
+            )
+
         if isinstance(data, mne.BaseEpochs) and len(data) == 0:
             record = StepRecord(
                 step_id="S12_spectrum", order=order, name="频谱分析", requirement="FR-04",
                 params={"input_kind": "epochs"}, status="degraded",
                 reason="分段后无保留 epoch，无法计算 PSD 与频段功率；指标标为不可用。",
-                metrics_after={"M-PSD-01": None, "M-PSD-02": None, "n_epochs": 0},
+                metrics_after={
+                    "M-PSD-01": None, "M-PSD-02": None, "n_epochs": 0,
+                    "band_power_absolute_uv2": {}, "band_power_relative": {},
+                    "aperiodic_fit": [], "alpha_peaks": [], "bands": {},
+                },
                 duration_s=timer.elapsed, input_hash=fingerprint(data),
                 output_hash=fingerprint(data), software=software_versions(),
             )
@@ -113,6 +189,8 @@ def run(
                 metrics_after={
                     "M-PSD-01": None, "M-PSD-02": None, "n_fit_available": 0,
                     "truncated_bands": [], "topomap_available": False,
+                    "band_power_absolute_uv2": {}, "band_power_relative": {},
+                    "aperiodic_fit": [], "alpha_peaks": [], "bands": {},
                 },
                 duration_s=timer.elapsed, input_hash=fingerprint(data),
                 output_hash=fingerprint(data), software=software_versions(),
@@ -122,7 +200,6 @@ def run(
         freqs, psd = _psd(data, config)
         names = eeg_names(data)
         psd_eeg = psd
-        bands = {name: list(get(config, f"spectrum.bands.{name}")) for name in BAND_ORDER}
         powers = _band_powers(freqs, psd_eeg, bands)
 
         h_freq = float(get(config, "preprocess.bandpass.h_freq"))
@@ -139,28 +216,30 @@ def run(
             )
 
         fits = []
-        for index, name in enumerate(names):
-            fit = fit_aperiodic(freqs, psd_eeg[index], (freqs[0], freqs[-1]), config)
-            fits.append({**fit, "channel": name})
-        available = [f for f in fits if f["available"]]
-        r2_values = [f["r_squared"] for f in available]
-        median_r2 = float(np.median(r2_values)) if r2_values else None
-
-        alpha_low, alpha_high = get(config, "spectrum.spectral_param.alpha_peak_search")
+        available = []
         alpha_heights = []
         alpha_peaks = []
-        for fit in available:
-            in_window = [
-                p for p in fit["peaks"] if alpha_low <= p["center_freq"] <= alpha_high
-            ]
-            if in_window:
-                best = max(in_window, key=lambda p: p["height"])
-                alpha_heights.append(best["height"])
-                alpha_peaks.append({"channel": fit.get("channel"), **best})
+        if spectral_enabled:
+            for index, name in enumerate(names):
+                fit = fit_aperiodic(freqs, psd_eeg[index], (freqs[0], freqs[-1]), config)
+                fits.append({**fit, "channel": name})
+            available = [f for f in fits if f["available"]]
+            for fit in available:
+                in_window = [
+                    p for p in fit["peaks"] if alpha_low <= p["center_freq"] <= alpha_high
+                ]
+                if in_window:
+                    best = max(in_window, key=lambda p: p["height"])
+                    alpha_heights.append(best["height"])
+                    alpha_peaks.append({"channel": fit.get("channel"), **best})
+        r2_values = [f["r_squared"] for f in available]
+        median_r2 = float(np.median(r2_values)) if r2_values else None
         max_alpha_height = float(max(alpha_heights)) if alpha_heights else None
 
         figures: list[dict[str, str]] = []
         if figures_dir is not None:
+            figures.extend(_save_psd_figure(freqs, psd_eeg.mean(axis=0), figures_dir))
+            figures.extend(_save_band_figure(powers["relative"], figures_dir))
             directory = Path(figures_dir)
             directory.mkdir(parents=True, exist_ok=True)
             for name in BAND_ORDER:
@@ -199,26 +278,38 @@ def run(
             f"{len(available)}/{len(fits)} 通道拟合可用。"
             + (f" {truncation_note}" if truncation_note else "")
         )
-        if median_r2 is None:
+        if not spectral_enabled:
+            reason = "1/f 拟合按配置禁用；M-PSD-01/02 标为不可用。"
+        elif median_r2 is None:
             reason = "全部通道 1/f 拟合不可用，M-PSD-01/02 标为不可用。"
         record = StepRecord(
             step_id="S12_spectrum", order=order, name="频谱分析", requirement="FR-04",
             params={
                 "method": get(config, "spectrum.method"),
-                "fmin": get(config, "spectrum.fmin"),
-                "fmax": get(config, "spectrum.fmax"),
-                "window_s": get(config, "spectrum.window_s"),
+                "fmin": fmin,
+                "fmax": fmax,
+                "window_s": window_s,
                 "bands": bands,
                 "backend": result["backend"],
+                "spectral_param_enabled": get(config, "spectrum.spectral_param.enabled"),
+                "peak_threshold": peak_threshold,
+                "max_n_peaks": max_n_peaks,
+                "peak_width_limits": width_limits,
+                "alpha_peak_search": [alpha_low, alpha_high],
             },
             status=status, reason=reason,
             metrics_after={
                 "M-PSD-01": median_r2,
                 "M-PSD-02": max_alpha_height,
+                "band_power_absolute_uv2": result["band_power_absolute_uv2"],
+                "band_power_relative": result["band_power_relative"],
+                "aperiodic_fit": fits,
+                "alpha_peaks": alpha_peaks,
+                "bands": bands,
                 "n_fit_available": len(available),
                 "truncated_bands": truncated,
                 "truncation_status": truncation_status,
-                "topomap_available": bool(figures),
+                "topomap_available": any(item["kind"] == "topomap" for item in figures),
             },
             figures=figures,
             duration_s=timer.elapsed,

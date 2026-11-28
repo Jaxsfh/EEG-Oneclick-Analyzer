@@ -53,6 +53,17 @@ def test_fr04_epoched_input_truncation_unknown(epoched_set, default_config):
     assert "输入已分段，未由本工具滤波，截断状态未知" in result.record("S12_spectrum").reason
 
 
+def test_fr04_s12_record_contains_report_sources(eeglab_pipeline):
+    """审查 02 批次 3 打底：S12 metrics_after 必须承载报告所用数值。"""
+    record = eeglab_pipeline.record("S12_spectrum")
+    spectrum = eeglab_pipeline.analysis["spectrum"]
+    assert record.metrics_after["band_power_absolute_uv2"] == spectrum["band_power_absolute_uv2"]
+    assert record.metrics_after["band_power_relative"] == spectrum["band_power_relative"]
+    assert record.metrics_after["aperiodic_fit"] == spectrum["aperiodic_fit"]
+    assert record.metrics_after["alpha_peaks"] == spectrum["alpha_peaks"]
+    assert record.metrics_after["bands"] == spectrum["bands"]
+
+
 def test_fr04_band_topomap(eeglab_pipeline, tmp_path):
     from core.config import load_config
 
@@ -75,7 +86,8 @@ def test_fr04_topomap_unavailable_without_montage(eeglab_raw, default_config, tm
     stripped.set_montage(None)
     result, record = run(stripped, default_config, order=12, meta=meta, figures_dir=tmp_path)
     assert record.metrics_after["topomap_available"] is False
-    assert record.figures == []
+    assert not any(figure["kind"] == "topomap" for figure in record.figures)
+    assert any(figure["kind"] == "diagnostic" for figure in record.figures)
     assert result["band_power_relative"]["alpha"]
 
 

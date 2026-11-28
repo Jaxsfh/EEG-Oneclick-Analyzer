@@ -85,6 +85,30 @@ def test_fr07_rating_boundaries_for_every_metric(default_config, metric_id):
     assert rate_value(beyond, spec) == "red", f"{metric_id} 超过 y 应为红"
 
 
+def test_fr07_epoched_m_hc_04_rated_and_r_hc_02_consistent(epoched_set, default_config):
+    """审查 02 M12：已分段输入 M-HC-04 参与评级，R-HC-02 不再误报不可用。"""
+    from core.pipeline import run_pipeline
+    from interpret.engine import interpret
+
+    result = run_pipeline(epoched_set, default_config)
+    rows = {row["metric_id"]: row for row in result.analysis["metrics"]["table"]}
+    record = result.record("S02_healthcheck")
+    assert rows["M-HC-04"]["value"] == record.metrics_after["M-HC-04"]
+    assert rows["M-HC-04"]["value"] == result.summary["effective_duration_s"]
+    assert rows["M-HC-04"]["rating"] != "unavailable"
+    assert not any(
+        item.rule_id == "R-HC-02" and item.is_refusal
+        for item in interpret(result, default_config)
+    )
+
+
+def test_fr07_erp_metrics_labeled_cross_condition_mean(eeglab_pipeline):
+    """审查 02 M3：质量表必须标注 M-ERP-01/02 为跨条件均值。"""
+    rows = {row["metric_id"]: row for row in eeglab_pipeline.analysis["metrics"]["table"]}
+    assert "跨条件均值" in rows["M-ERP-01"]["name"]
+    assert "跨条件均值" in rows["M-ERP-02"]["name"]
+
+
 def test_fr07_m_hc_02_yellow_upper_bound_is_two(default_config):
     spec = default_config["metrics"]["thresholds"]["M-HC-02"]
     assert spec["yellow"] == 2

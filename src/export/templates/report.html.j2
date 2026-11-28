@@ -25,8 +25,22 @@
 <section>
   <h2>1. 概览</h2>
   <table>
-    <tr><th style="width: 160px;">项目</th><th>值</th></tr>
+    <tr><th style="width: 260px;">项目</th><th>值</th></tr>
     {% for row in overview %}
+    <tr><td>{{ row.label }}</td><td>{{ row.value }}</td></tr>
+    {% endfor %}
+  </table>
+  <h3>体检摘要</h3>
+  <table>
+    <tr><th style="width: 260px;">项目</th><th>值</th></tr>
+    {% for row in health_summary %}
+    <tr><td>{{ row.label }}</td><td>{{ row.value }}</td></tr>
+    {% endfor %}
+  </table>
+  <h3>配置快照摘要</h3>
+  <table>
+    <tr><th style="width: 260px;">项目</th><th>值</th></tr>
+    {% for row in config_summary %}
     <tr><td>{{ row.label }}</td><td>{{ row.value }}</td></tr>
     {% endfor %}
   </table>
@@ -51,12 +65,26 @@
 
 <section>
   <h2>3. 预处理摘要</h2>
+  <h3>坏道两个口径</h3>
+  <table>
+    <tr><th>口径</th><th>通道</th><th>比例</th><th>说明</th></tr>
+    {% for row in bad_calibers %}
+    <tr><td>{{ row.caliber }}</td><td>{{ row.channels }}</td><td>{{ row.ratio }}</td><td class="muted">{{ row.note }}</td></tr>
+    {% endfor %}
+  </table>
+  <h3>步骤记录（S02–S11）</h3>
   <table>
     <tr><th>步骤</th><th>状态</th><th>参数</th><th>理由</th><th>前后指标</th></tr>
     {% for row in preprocess %}
     <tr>
       <td>{{ row.step_id }} {{ row.name }}</td><td>{{ row.status }}</td>
-      <td class="muted">{{ row.params }}</td><td>{{ row.reason }}</td><td class="muted">{{ row.metrics }}</td>
+      <td class="muted">
+        {% for pair in row.params %}{{ pair.key }}: {{ pair.value }}{% if not loop.last %}；{% endif %}{% endfor %}
+      </td>
+      <td>{{ row.reason }}</td>
+      <td class="muted">
+        {% for pair in row.metrics %}{{ pair.key }}: {{ pair.value }}{% if not loop.last %}；{% endif %}{% endfor %}
+      </td>
     </tr>
     {% endfor %}
   </table>
@@ -69,11 +97,11 @@
 
 <section>
   <h2>4. 频谱</h2>
-  <h3>频段定义与相对功率</h3>
+  <h3>频段定义与功率</h3>
   <table>
-    <tr><th>频段</th><th>范围</th><th>平均相对功率</th></tr>
+    <tr><th>频段</th><th>范围</th><th>平均绝对功率 (µV²)</th><th>平均相对功率</th></tr>
     {% for row in spectrum.band_rows %}
-    <tr><td>{{ row.band }}</td><td>{{ row.range }}</td><td>{{ row.relative }}</td></tr>
+    <tr><td>{{ row.band }}</td><td>{{ row.range }}</td><td>{{ row.absolute }}</td><td>{{ row.relative }}</td></tr>
     {% endfor %}
   </table>
   {% if spectrum.truncation_note %}<p class="muted">{{ spectrum.truncation_note }}</p>{% endif %}
@@ -94,9 +122,10 @@
   <h2>5. ERP</h2>
   <p class="muted">基线口径：{{ erp.note }}</p>
   {% if erp.available %}
+    <p class="muted">事件语义：{{ erp.event_note }}</p>
     {% if erp.image %}<img class="figure" src="data:image/png;base64,{{ erp.image }}">{% endif %}
     <table>
-      <tr><th>条件</th><th>trial 数</th><th>分半信度</th><th>SME (µV)</th><th>最强峰（通道 / 幅度 µV / 潜伏期 ms）</th></tr>
+      <tr><th>条件</th><th>trial 数</th><th>分半信度</th><th>SME (µV)</th><th>最强峰（通道 / 幅度 µV / 潜伏期 ms）</th><th>解读状态</th></tr>
       {% for row in erp.conditions %}
       <tr>
         <td>{{ row.condition }}</td><td>{{ row.n_trials }}</td><td>{{ row.reliability }}</td><td>{{ row.sme }}</td>
@@ -104,7 +133,9 @@
           {% for peak in row.peaks %}
             {{ peak.channel }} / {{ peak.amplitude }} / {{ peak.latency }}{% if not loop.last %}；{% endif %}
           {% endfor %}
+          {% if row.peaks_note %}<span class="muted">{{ row.peaks_note }}</span>{% endif %}
         </td>
+        <td class="refusal">{{ row.warning }}</td>
       </tr>
       {% endfor %}
     </table>
@@ -115,7 +146,7 @@
 
 <section>
   <h2>6. 解读</h2>
-  <p class="muted">每句附规则编号与证据；拒绝句以红色标注。</p>
+  <p class="muted">每句附规则编号与证据；拒绝句以红色标注。局限性与免责声明见第 8 节。</p>
   <ul>
     {% for row in interpretation %}
     <li class="{% if row.is_refusal %}refusal{% endif %}">
@@ -141,6 +172,9 @@
   <h2>8. 局限性</h2>
   <ul>
     {% for row in limitations %}
+    <li><span class="badge">{{ row.rule_id }}</span> {{ row.text }}</li>
+    {% endfor %}
+    {% for row in limitations_extra %}
     <li><span class="badge">{{ row.rule_id }}</span> {{ row.text }}</li>
     {% endfor %}
   </ul>

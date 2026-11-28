@@ -40,12 +40,15 @@ def main() -> int:
         bundle = build_report(result, config)
         html_path = write_report(bundle, OUTPUT / f"{label}_report.html")
         pdf_path = export_pdf(bundle.html, OUTPUT / f"{label}_report.pdf")
-        zip_path = build_bundle(result, path, OUTPUT / f"{label}_repro.zip")
+        zip_bundle = build_bundle(
+            result, path, OUTPUT / f"{label}_repro.zip", records=bundle.records
+        )
         elapsed = time.perf_counter() - start
         print(
             f"[ok] {label}: HTML {html_path.stat().st_size / 1024:.0f} KB, "
             f"PDF {pdf_path.stat().st_size / 1024:.0f} KB, "
-            f"复现包 {zip_path.stat().st_size / 1024:.0f} KB, {elapsed:.1f} s"
+            f"复现包 {zip_bundle.path.stat().st_size / 1024:.0f} KB, "
+            f"审计链 {len(zip_bundle.records)} 步, {elapsed:.1f} s"
         )
     return 0
 

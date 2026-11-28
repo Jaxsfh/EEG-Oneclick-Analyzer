@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 from copy import deepcopy
 from pathlib import Path
@@ -14,6 +15,7 @@ from interpret.engine import (
     conditional_violation,
     interpret,
 )
+from interpret.evidence import is_legal_metric_id, resolve_evidence
 from interpret_helpers import override_analysis, override_metric, override_record
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -28,9 +30,31 @@ def test_fr09_every_sentence_has_rule_and_evidence(eeglab_pipeline, default_conf
     for item in items:
         assert item.rule_id in SPEC_RULE_IDS
         assert item.text
-        assert item.evidence
+        assert item.evidence or item.rule_id == "R-LIM-01"
         for evidence in item.evidence:
             assert {"metric_id", "field", "value"} <= set(evidence)
+
+
+def _same(left, right) -> bool:
+    if isinstance(left, bool) or isinstance(right, bool):
+        return left == right
+    if isinstance(left, (int, float)) and isinstance(right, (int, float)):
+        return math.isclose(float(left), float(right), rel_tol=1e-9, abs_tol=1e-12)
+    return left == right
+
+
+def test_fr09_evidence_paths_resolve(eeglab_pipeline, physionet_pipeline, default_config):
+    """审查 02 M7：证据编号必须合法，字段必须能解析出与 value 一致的值。"""
+    banned = {"M-PSD-03", "M-ERP-03", "meta.n_subjects", "metrics.n_uncalibrated"}
+    for result in (eeglab_pipeline, physionet_pipeline):
+        for item in interpret(result, default_config):
+            for evidence in item.evidence:
+                assert evidence["metric_id"] not in banned
+                assert is_legal_metric_id(evidence["metric_id"]), evidence
+                resolved = resolve_evidence(result, default_config, evidence)
+                assert _same(resolved, evidence["value"]), (
+                    item.rule_id, evidence, resolved
+                )
 
 
 def test_fr09_refuse_when_insufficient_data(physionet_pipeline, default_config):
@@ -93,6 +117,17 @@ def test_fr09_deterministic_output(eeglab_pipeline, default_config):
     first = [item.to_dict() for item in interpret(eeglab_pipeline, default_config)]
     second = [item.to_dict() for item in interpret(eeglab_pipeline, default_config)]
     assert first == second
+
+
+def test_fr09_interpret_step_record(eeglab_pipeline, default_config):
+    """审查 02 M13：with_record=True 产出 S15_interpret 审计记录。"""
+    items, record = interpret(eeglab_pipeline, default_config, with_record=True)
+    assert record.step_id == "S15_interpret"
+    assert record.order == 15
+    assert record.requirement == "FR-09"
+    assert record.metrics_after["n_interpretations"] == len(items)
+    assert record.metrics_after["n_refusals"] == sum(item.is_refusal for item in items)
+    assert record.status == "ok"
 
 
 def test_fr09_engine_uses_copy_safe_config(eeglab_pipeline, default_config):

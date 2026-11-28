@@ -1,6 +1,6 @@
 # 04 解读规则规范
 
-版本 v2.4 ｜ 日期 2026-11-27 ｜ 来源：计划书 v0.2 第 6.3 节 ｜ 覆盖：FR-09, FR-08（解读章节）, P4
+版本 v2.7 ｜ 日期 2026-11-27 ｜ 来源：计划书 v0.2 第 6.3 节 ｜ 覆盖：FR-09, FR-08（解读章节）, P4
 
 **核心约束**：解读由规则模板生成，不用大模型自由生成（计划书 5.4）。同样数据必须得到同样解读，可测试、可追溯。
 
@@ -20,11 +20,27 @@
 
 输出结构：`{rule_id, text, evidence: [{metric_id, field, value}], is_refusal: bool}`。
 
+**证据路径合法性（审查 02 M7，2026-11-27）**：`metric_id` 必须是以下之一，不得使用不存在的编号或字段：
+
+| 类型 | metric_id | field 说明 |
+| --- | --- | --- |
+| 18 项指标 | `M-HC-01` … `M-ERP-02` | `value` 取质量表值；`threshold` 取该项黄档阈值 `yellow`；其余字段从该指标所属步骤记录的 `metrics_after` 解析（如 `n_bad`、`n_total`、`n_keep`、`frontal_variance_before`）；`M-ICA-02` 的 `detail` 解析为逐成分概率列表 |
+| 单条件 ERP | `per_condition.<cond>.M-ERP-01` / `.M-ERP-02` | `value` |
+| 频谱派生 | `spectrum.band_power_relative.<band>` | `mean`（逐通道均值） |
+| 频谱峰值 | `spectrum.alpha_peaks.<channel>` | `center_freq` / `height` |
+| ERP 派生 | `erp.conditions.<cond>.n_trials`、`erp.conditions.<cond>.peaks.<channel>`、`erp.min_trials`、`erp.peak_search_window` | `value` 或峰值字段 `peak_amplitude_uv` / `peak_latency_ms` / `channel` |
+| 元信息/汇总 | `meta.<field>`、`summary.<field>` | `value` |
+| 指标汇总 | `metrics.uncalibrated_threshold_count` | `value` |
+| 配置 | `config.<点分路径>` | `value` |
+| 步骤记录 | `record.<step_id>.status` / `record.<step_id>.reason` | `value` |
+
+R-LIM-01 的规范证据为「—」，允许 `evidence=[]`；其余规则必须至少一条可解析证据。
+
 ## 2. 强制表述约束
 
 - **只做描述性陈述**：用「提示」「与……一致」「观察到」。
 - **严格禁用词**（渲染后出现即视为缺陷，测试断言失败，**不设豁免**；与 config `interpret.forbidden_words` 完全一致）：`证明`、`诊断`、`确诊`、`表明被试`、`显著`、`p 值`、`显著性`、`组间差异`、`患有`、`疾病`。
-- **条件式禁用词**（`正常`、`异常`）：判定单位为**单句**。仅当该词作为谓语或定语描述**被试、认知或临床状态**（如「该被试表现正常」「结果异常」）时禁止；描述信号或数值特征（如「信号在正常范围内」「残差无异常」）不禁止。判定方式为**人工/语义审查**；FR-09 实现前只登记、不自动扫描，config 登记于 `interpret.conditional_forbidden`（`enforcement: manual_review`）。FR-09 实现时必须补语义判定与测试：禁止临床谓语用法、允许描述性用法。
+- **条件式禁用词**（`正常`、`异常`）：判定单位为**单句**。仅当该词作为谓语或定语描述**被试、认知或临床状态**（如「该被试表现正常」「结果异常」）时禁止；描述信号或数值特征（如「信号在正常范围内」「残差无异常」）不禁止。判定方式为**语义审查**；config 登记于 `interpret.conditional_forbidden`（`enforcement: manual_review`）。FR-09 已实现语义判定与正反例测试：禁止临床谓语用法、允许描述性用法（`test_fr09_conditional_forbidden_semantics`）。
 - 不推断被试的认知状态或临床状态。
 - 不做被试间/组间统计推断（00-constitution 第 2 节硬边界）。
 - **数值只能由模板从实测结果填入，禁止手写数值**（计划书 6.3）。
@@ -41,7 +57,7 @@
 
 ## 4. 规则清单
 
-**规则总数：25 条**（R-HC×2、R-FIL×1、R-BAD×1、R-ICA×4、R-EPO×1、R-PSD×3、R-ERP×4、R-DL×2、R-LIM×7；以本节规则表为准，测试 `test_nfr04_rule_count_matches_spec` 校验）。
+**规则总数：26 条**（R-HC×2、R-FIL×1、R-BAD×1、R-ICA×4、R-EPO×1、R-PSD×3、R-ERP×5、R-DL×2、R-LIM×7；以本节规则表为准，测试 `test_nfr04_rule_count_matches_spec` 校验）。**其中已实现并验证 24 条；R-DL-01/02 为阶段 5 深度学习占位，当前仅断言不输出，未实现。**
 
 阈值全部为**占位值，未校准**，来源见 03-validation.md。
 
@@ -84,9 +100,9 @@
 
 | 编号 | 触发条件 | 模板句 | 证据字段 | 拒绝条件 |
 | --- | --- | --- | --- | --- |
-| R-PSD-01 | 在 8–12 Hz 内检出高于 1/f 拟合曲线的谱峰（`M-PSD-02 ≥ 1`） | 「在 {通道集合} 观察到位于 {f0} Hz、高于 1/f 背景 {h} dB 的谱峰，处于 alpha 频段范围内。」 | M-PSD-02, 峰频、峰高、通道名 | `M-PSD-01 < 0.75`（拟合不可信）或无检出峰 → 不触发 |
+| R-PSD-01 | 在 8–12 Hz 内检出高于 1/f 拟合曲线的谱峰（`M-PSD-02 ≥ 1`） | 「在 {通道集合} 观察到位于 {f0} Hz、高于 1/f 背景 {h} dB 的谱峰，处于 alpha 频段范围内。」 | M-PSD-02；`spectrum.alpha_peaks.<channel>` 的 `center_freq` / `height` | `M-PSD-01 < 0.75`（拟合不可信）或无检出峰 → 不触发 |
 | R-PSD-02 | `M-PSD-01 < 0.75` | 「1/f 拟合优度中位数为 {r2}，低于 {threshold}，本报告不提供基于谱峰的解读。」 | M-PSD-01 | 拟合不可用 → 输出不可用原因 |
-| R-PSD-03 | 频段功率表可用 | 「各频段相对功率为：delta {delta}、theta {theta}、alpha {alpha}、beta {beta}、gamma {gamma}。频段定义见方法描述；{gamma_note}」其中 `{gamma_note}`：Raw 路径为「gamma 上限受 {h_freq} Hz 低通截断」或「gamma 未受本工具低通截断」；已分段输入为「gamma 上限的截断状态未知（输入已分段，未由本工具滤波）」（L10 口径） | 五频段相对功率, spectrum.bands, truncation_status | 任一频段不可用 → 该项标不可用，不填假值 |
+| R-PSD-03 | 频段功率表可用 | 「各频段相对功率为：delta {delta}、theta {theta}、alpha {alpha}、beta {beta}、gamma {gamma}。频段定义见方法描述；{gamma_note}」其中 `{gamma_note}`：Raw 路径为「gamma 上限受 {h_freq} Hz 低通截断」或「gamma 未受本工具低通截断」；已分段输入为「gamma 上限的截断状态未知（输入已分段，未由本工具滤波）」（L10 口径） | `spectrum.band_power_relative.<band>` 的 `mean`；`spectrum.bands`、`truncation_status` 仅作方法说明 | 任一频段不可用 → 该项标不可用，不填假值 |
 
 **R-PSD-01 与 R-PSD-02 互斥**：拟合优度不足时只输出 R-PSD-02 拒绝句。
 
@@ -94,12 +110,13 @@
 
 | 编号 | 触发条件 | 模板句 | 证据字段 | 拒绝条件 |
 | --- | --- | --- | --- | --- |
-| R-ERP-01 | 某条件下保留 trial 数 < `erp.min_trials`（占位 30） | 「该条件下可用 trial 数为 {n}，低于 {N_min}，ERP 结果不稳定，本报告不提供该条件的 ERP 解读。」 | trial 计数, erp.min_trials | — （本身即拒绝句） |
-| R-ERP-02 | `M-ERP-02 > 2.0` | 「该条件的标准化测量误差为 {sme} µV，高于 {threshold} µV，数据不足，不予解读。」 | M-ERP-02 | SME 不可用 → 输出不可用原因 |
-| R-ERP-03 | 该条件 trial ≥ min_trials 且 `M-ERP-02 ≤ 2.0` 且峰值可用 | 「在 {条件} 条件下，{成分} 在 {通道集合} 的峰值幅度为 {amp} µV，潜伏期为 {latency} ms（搜索窗 {win_start}–{win_end} ms）；奇偶分半信度为 {rel}。」 | 峰值、潜伏期、M-ERP-01, M-ERP-02 | 任一项不可用 → 拒绝 |
-| R-ERP-04 | ERP `status=skipped` | 「未执行 ERP 分析：{skip_reason}。」 | 步骤记录 reason | — |
+| R-ERP-01 | 某条件下保留 trial 数 < `erp.min_trials`（占位 30） | 「在 {条件} 条件下，可用 trial 数为 {n}，低于 {N_min}，ERP 结果不稳定，本报告不提供该条件的 ERP 解读。」 | `erp.conditions.<cond>.n_trials`、`erp.min_trials` | — （本身即拒绝句） |
+| R-ERP-02 | `per_condition.<cond>.M-ERP-02 > 2.0`（单条件 SME） | 「在 {条件} 条件下，标准化测量误差为 {sme} µV，高于 {threshold} µV，数据不足，不予解读。」 | `per_condition.<cond>.M-ERP-02`、`config.metrics.thresholds.M-ERP-02.yellow` | SME 不可用 → 输出不可用原因 |
+| R-ERP-03 | 该条件 trial ≥ min_trials、`per_condition.<cond>.M-ERP-02 ≤ 2.0`、`per_condition.<cond>.M-ERP-01` 未落红档、峰值可用 | 「在 {条件} 条件下，{成分} 在 {通道集合} 的峰值幅度为 {amp} µV，潜伏期为 {latency} ms（搜索窗 {win_start}–{win_end} ms）；奇偶分半信度为 {rel}。」 | `per_condition.<cond>.M-ERP-01/02`；`erp.conditions.<cond>.peaks.<channel>` 的 `peak_amplitude_uv` / `peak_latency_ms`；`erp.peak_search_window` | 任一项不可用 → 拒绝 |
+| R-ERP-04 | ERP `status=skipped` | 「未执行 ERP 分析：{skip_reason}。」 | 步骤记录 reason（ERP 不可用） | — |
+| R-ERP-05 | `per_condition.<cond>.M-ERP-01 < 0.40`（红档，按 config 黄档阈值 `yellow`） | 「在 {条件} 条件下，奇偶分半信度为 {rel}，低于红档阈值 {threshold}，峰值结果不稳定，本报告不提供该条件的肯定性峰值解读。」 | `per_condition.<cond>.M-ERP-01`、`config.metrics.thresholds.M-ERP-01.yellow` | 信度不可用 → 由 R-ERP-03 的不可用拒绝处理 |
 
-**R-ERP-01 / R-ERP-02 优先于 R-ERP-03**：任一拒绝条件满足即抑制该条件的 R-ERP-03。
+**拒绝优先（审查 02 M3/M6）**：R-ERP-01 / R-ERP-02 / R-ERP-05 任一满足即抑制该条件的 R-ERP-03。跨条件均值（质量表 `M-ERP-01/02`）不得用于替代单条件触发判断；单条件红档但均值未红档时，仍拒绝该条件。
 
 **实现口径（2026-11-27）**：当前 `erp.components` 为空、无成分定义，R-ERP-03 的 `{成分}` 以**窗内绝对值最大的通道名**代替，并在证据中列出该通道、峰值与潜伏期；待成分定义校准后按成分搜索窗输出。
 
@@ -116,13 +133,13 @@
 
 | 编号 | 触发条件 | 模板句 | 证据字段 |
 | --- | --- | --- | --- |
-| R-LIM-01 | 总是 | 「本报告基于单被试单次记录，未做被试间或组间统计检验，不用于临床判断。」 | — |
-| R-LIM-02 | `n_channels < 32`（占位） | 「通道数为 {n_channels}，空间覆盖有限，拓扑与源定位相关结论受限。」 | n_channels |
-| R-LIM-03 | 存在未校准阈值 | 「质量评级阈值中有 {n_uncalibrated} 项为占位经验值，尚未在测试数据上校准，评级仅供参考。」 | 校准状态计数 |
-| R-LIM-04 | 电极位置缺失 | 「电极位置信息缺失，拓扑图与空间插值不可用，已按降级策略处理。」 | montage_available |
-| R-LIM-05 | 启用任一 DL 模块 | 「深度学习模块仅在半合成基准上验证，对真实数据的泛化能力未知。」 | dl 启用状态 |
-| R-LIM-06 | 输入已分段（`is_epoched=True`） | 「输入已是分段数据，本工具未对其做预处理，因此无法评价其预处理质量。」 | is_epoched |
-| R-LIM-07 | 无独立 EOG 且 ICA 已执行 | 「前额方差下降不能区分眼电与脑活动。」 | eog_channels 为空 |
+| R-LIM-01 | 总是 | 「本报告基于单被试单次记录，未做被试间或组间统计检验，不用于临床判断。」 | —（允许空证据） |
+| R-LIM-02 | `n_channels < 32`（占位） | 「通道数为 {n_channels}，空间覆盖有限，拓扑与源定位相关结论受限。」 | `summary.n_channels` |
+| R-LIM-03 | 存在未校准阈值 | 「质量评级阈值中有 {n_uncalibrated} 项为占位经验值，尚未在测试数据上校准，评级仅供参考。」 | `metrics.uncalibrated_threshold_count` |
+| R-LIM-04 | 电极位置缺失 | 「电极位置信息缺失，拓扑图与空间插值不可用，已按降级策略处理。」 | `meta.montage_available` |
+| R-LIM-05 | 启用任一 DL 模块 | 「深度学习模块仅在半合成基准上验证，对真实数据的泛化能力未知。」 | `config.dl.denoise.enabled` |
+| R-LIM-06 | 输入已分段（`is_epoched=True`） | 「输入已是分段数据，本工具未对其做预处理，因此无法评价其预处理质量。」 | `meta.is_epoched` |
+| R-LIM-07 | 无独立 EOG 且 ICA 已执行 | 「前额方差下降不能区分眼电与脑活动。」 | `meta.eog_channels` 为空 |
 
 ---
 
@@ -132,8 +149,8 @@
 - 测试文件 `tests/test_fr09_rules.py`，测试名 `test_rule_<编号小写>`，例如 `test_rule_erp_01`、`test_rule_psd_01`。
 - 框架级测试在 `tests/test_fr09_interpret.py`（见 01-requirements.md FR-09）。
 - 必须覆盖：触发/不触发、拒绝优先于肯定、证据缺失时拒绝、禁用词扫描、确定性（同输入两次输出完全一致）、数值全部来自步骤记录。
-- 条件式禁用词（`正常`/`异常`）的语义判定为 FR-09 实现项：须有「禁止临床谓语用法、允许描述性用法」的正反例测试；当前仅登记，不实现扫描。
-- **状态**：**已实现**（2026-11-27）：框架测试 `tests/test_fr09_interpret.py` 9 项 + 逐规则 `tests/test_fr09_rules.py` 25 项通过；条件式禁用词语义判定与正反例测试已实现。
+- 条件式禁用词（`正常`/`异常`）的语义判定已实现：`test_fr09_conditional_forbidden_semantics` 覆盖「禁止临床谓语用法、允许描述性用法」正反例。
+- **状态**：**部分实现**（2026-11-27）：24 条规则已实现并逐条验证；R-DL-01/02 为阶段 5 占位，仅断言不输出。测试 `tests/test_fr09_interpret.py`（含证据路径合法性/可解析性校验）+ `tests/test_fr09_rules.py` 共 27 项（26 条规则各一 + 1 个边界）通过；条件式禁用词语义判定已实现。
 
 ## 6. 变更记录
 
@@ -145,3 +162,6 @@
 | 2026-11-27 | v2.2 | 审查 01 M4：R-LIM-01 模板「不构成临床诊断」改为「不用于临床判断」；禁用词拆为「严格禁用词（与 config 完全一致，不设豁免）」与「条件式禁用（正常/异常，语义审查）」；config 增加同步注释 | 旧模板含严格禁用词「诊断」，必然触发禁用词扫描；用户裁决不设豁免，改写模板而非加白名单 | §2 禁用词、R-LIM-01；新增一致性测试校验词表与模板 |
 | 2026-11-27 | v2.3 | 审查 01 L9：明确条件式禁用词判定方式（单句、临床谓语/定语才禁止；描述性用法允许；人工/语义审查）；config 新增 `interpret.conditional_forbidden`（words + enforcement=manual_review）；FR-09 实现前只登记不扫描，实现时须补正反例测试 | 原表述「作为临床判断时」无可执行判定方式，config 也未登记 | §2、§5、config；新增一致性测试校验登记 |
 | 2026-11-27 | v2.4 | 阶段 3 实现：R-ERP-03 当前以最强峰通道名代替 `{成分}`；R-PSD-03 的 gamma 截断句按 Raw/Epochs 分支（已分段为「截断状态未知」，与 L10 一致）；§5 状态改为已实现；条件式禁用词语义判定已落地 | FR-05 无成分定义；L10 要求已分段输入不套用 config 低通结论 | §4.5、§4.6、§5；规则总数仍 25，模板语义更严格 |
+| 2026-11-27 | v2.5 | 审查 02 批次 2（M3/M6/M7）：新增 R-ERP-05（单条件 M-ERP-01 红档拒绝并抑制 R-ERP-03），规则总数 25→**26**；R-ERP-01/02/03 触发与证据改用 `per_condition.<cond>.*`；R-PSD-01/03 与 R-LIM-02~07 证据改为真实分析/记录路径；§1 新增证据路径合法性表；R-LIM-01 允许空证据 | 审查 02 M3 同编号不同值、M6 低信度肯定句、M7 证据指向 M-PSD-03/M-ERP-03/meta.n_subjects/metrics.n_uncalibrated 等不存在字段 | §1、§4.5、§4.6、§4.8、§5；逐规则测试 26 项；无阈值变更 |
+| 2026-11-27 | v2.6 | 计数校正：`test_fr09_rules.py` 实际为 26 条规则各一 + 1 个“单条件红档但均值未红档”边界用例，共 27 项；§5 状态文字同步 | 审查 02 批次 4 复核 collect-only 实际用例数与状态文字 | §5 状态；规则内容与条数未变 |
+| 2026-11-27 | v2.7 | 审查 02 批次 5（L3）：明确「规则表 26 条 = 已实现验证 24 条 + 阶段 5 占位 2 条（R-DL-01/02 未实现）」；§5 由「已实现」改为「部分实现」并删除「仅登记、不扫描」过期表述 | 避免把 2 条空断言占位计入已实现规则；条件式禁用词扫描已在 FR-09 落地 | §2、§4、§5；规则内容与条数未变 |

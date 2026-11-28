@@ -1,6 +1,6 @@
 # 02 预处理与分析流水线规范
 
-版本 v2.10 ｜ 日期 2026-11-27 ｜ 来源：计划书 v0.2 第 5 节 ｜ 覆盖：FR-01, FR-02, FR-03, FR-04, FR-05, FR-11, NFR-03, NFR-04
+版本 v2.16 ｜ 日期 2026-11-27 ｜ 来源：计划书 v0.2 第 5 节 ｜ 覆盖：FR-01, FR-02, FR-03, FR-04, FR-05, FR-11, NFR-03, NFR-04
 
 **除明确注明已校准者外，数值参数均为占位值，未经测试数据校准。** 机器可读实例见 `config/default.yaml`，两者必须一致；改参数先改本文件再改 YAML 再改代码。逐项校准状态见 03-validation.md 第 3 节登记表。
 
@@ -29,6 +29,7 @@
 
 约束：
 - 步骤函数为**纯函数**：不修改输入对象、不依赖全局状态、不直接渲染界面或写报告（NFR-04）。
+- **记录快照（审查 02 复核 M2）**：构造 `StepRecord` 时对 `params`、`metrics_before`、`metrics_after`、`figures` 做深拷贝快照；不可深拷贝对象保留原引用，但容器本身必须独立。确保记录与 `result.analysis` 不共享可变对象，否则原地篡改分析字典会同时改写「来源记录」，交叉校验失效。回归测试见 traceability FR-08 的 `test_fr08_inplace_*` 4 项。
 - 报告中的任何数值必须能在步骤记录中找到来源；交叉校验不一致则报告生成失败（FR-08）。
 - 跳过/降级的步骤**仍写入记录**，不得静默省略（P3 透明可控）。
 
@@ -40,6 +41,17 @@ S01_read → S02_healthcheck → S03_notch → S04_bandpass → S05_bads_detect
 → S10_ica_apply → S11_epoch → S12_spectrum → S13_erp → S14_metrics
 → S15_interpret → S16_report → S17_repro
 ```
+
+**导出步骤记录（审查 02 M13，2026-11-27）**：
+
+| 步骤 | 生成位置 | 记录内容 | 挂载方式 |
+| --- | --- | --- | --- |
+| `S15_interpret` | `interpret(..., with_record=True)` | 解读条数、拒绝条数、rule_id 清单、输入/输出哈希、耗时 | 由 `build_report` 纳入统一链 |
+| `S16_report` | `build_report` | 8 章节、指标条数、HTML 字节数、HTML SHA256、耗时 | `ReportBundle.records`（S01–S16） |
+| `S17_repro` | `build_bundle` 打包完成后 | 包大小、S01–S16 条数、zip SHA256、耗时 | 由 `ReproBundle.records` 返回 |
+
+- 复现包 `manifest.json` 的 `step_records` 写入 S01–S16，**不写入 S17**（S17 的 `output_hash` 是 zip 自身哈希，写入包内会形成自引用）；S17 记录随 `build_bundle` 返回值提供，并在 manifest 的 `audit_chain.s17_note` 说明。
+- 单独调用 `interpret()` 默认仍返回解读列表；需要审计记录时用 `with_record=True`。
 
 ---
 
@@ -108,6 +120,7 @@ S01_read → S02_healthcheck → S03_notch → S04_bandpass → S05_bads_detect
 - 平坦通道判据：滑动窗内标准差 < `healthcheck.flat_std_uv`（占位 0.1 µV）且持续 ≥ `flat_min_duration_s`（占位 1 s）。
 - 高噪声通道判据：通道方差在全部通道中的 z 分数 > `healthcheck.noisy_z_threshold`（占位 3.0）。
 - 有效时长（M-HC-04）：以 `healthcheck.flat_min_duration_s` 为滑窗，**平坦通道占比低于 `healthcheck.flat_majority_fraction`（占位 0.5）** 的时间计为可用，累计成秒数；平坦通道占比 ≥ 该比例的窗口不计入。该比例是占位参数，未校准（审查 01 M8）。
+- **已分段输入（审查 02 M12）**：`summary.effective_duration_s` 取输入总数据时长（`meta.duration_s`，即 `n_epochs × epoch_length`），**写入 S02 `metrics_after["M-HC-04"]` 并参与评级**；因已分段数据无法做连续平坦检测，不做平坦修正，报告注明「已分段输入，按总数据时长计，未做平坦修正」。不得出现摘要有时长而指标不可用的矛盾。报告渲染回归测试：`tests/test_fr08_report.py::test_fr08_epoched_health_note`。
 - 输出字段清单见 01-requirements.md FR-02，缺字段即验收失败。
 - 报告与界面必须标明「原始数据初筛」与「用于插值的坏道」两个名称，不得混用或让用户误以为二者相同。
 
@@ -133,7 +146,7 @@ S01_read → S02_healthcheck → S03_notch → S04_bandpass → S05_bads_detect
 - **口径命名（OI-25 已裁决）**：S05 在**滤波后**数据上判定，产出字段 `bads_for_interpolation`。**只有这个口径进入评级**（M-HC-01）。与体检的「原始数据初筛」并存，二者可能不同，报告须分别标明。
 
 - **检测**：复用体检的平坦判据 + 方差 z 分数 + 与邻近通道相关性（占位阈值 `bads.corr_threshold=0.2`）。方差 z 阈值**统一来自 `healthcheck.noisy_z_threshold`**，`preprocess.bads` 不再保留独立 z 阈值（审查 01 M9）；S05 步骤参数记录 `z_threshold` 与 `z_threshold_source`，保证展示与实际执行一致。
-- 插值：`preprocess.bads.interpolate=true`，球面样条插值，需电极位置。
+- 插值：`preprocess.bads.interpolate=true`，方法由 `preprocess.bads.interpolate_method` 选择（`spline` 默认 / `MNE`），需电极位置。
 - **降级**：电极位置缺失 → 不插值，仅标记坏道并在后续步骤排除；`status=degraded` + 原因。
 - 邻近通道数 < `bads.min_neighbors`（占位 3）→ 该通道不插值，标记并说明。
 - 指标 `M-BAD-01`：插值通道与邻近通道的相关性（插值后）。
@@ -174,6 +187,7 @@ S01_read → S02_healthcheck → S03_notch → S04_bandpass → S05_bads_detect
 ### 3.6 分段（S11）
 
 - 参数：`tmin` -0.2 s、`tmax` 0.8 s、`baseline` [-0.2, 0.0]、`reject_peak_to_peak_uv` **250（已校准：6 被试合并，依据第 8.2 节）**。tmin/tmax/baseline 仍为占位，须按事件类型校准。
+- **基线来源显式传递（审查 02 M5）**：S11 成功分段时，`Epochs` 由本工具按 `preprocess.epoch.baseline` 施加基线，步骤记录必须写 `baseline_source="tool_applied"`、`baseline_applied_by_tool=true` 与实际基线窗口；pipeline 将该上下文传入 S13，S13 不得仅凭 `Epochs.baseline` 非空推断为输入自带基线。
 - 无事件 → `status=skipped`，FR-05 置灰。
 - 已分段数据（SET）→ **不做预处理**，见第 3.8 节（OI-24 已裁决）。
 - 指标：`M-EPO-01` epoch 保留率、`M-EPO-02` 拒绝原因分布。
@@ -202,6 +216,25 @@ S01_read → S02_healthcheck → S03_notch → S04_bandpass → S05_bads_detect
 
 ---
 
+### 3.9 参数校验（审查 02 M11）
+
+所有专家参数在对应步骤入口校验；非法值统一抛 `ParamError`，消息用中文说明参数名、当前值与合法范围、修改建议。不得静默纠偏，也不得把 `ValueError/AssertionError` 直接抛给界面。
+
+| 步骤/模块 | 校验 |
+| --- | --- |
+| S03 `run_notch` | `width_hz > 0`；陷波频率 > 0；频率 ≥ Nyquist 仍按规范自动禁用（不视为非法） |
+| S04 `run_bandpass` | `0 < l_freq < h_freq < sfreq/2` |
+| S05 `run_detect` | 邻域相关阈值 ∈ [0,1]；`healthcheck.noisy_z_threshold > 0` |
+| S06 `run_interpolate` | `interpolate_method ∈ {spline, MNE}`；`n_neighbors_for_metric ≥ 1`；`0 ≤ min_neighbors ≤ n_neighbors_for_metric` |
+| S07 `run_rereference` | `method == "average"` |
+| S08 `run_fit` | `n_components ≥ 1`；`max_iter ≥ 1`；`0 ≤ fit_highpass_hz < sfreq/2`；method ∈ {infomax, fastica, picard}；`min_channels ≥ 1`。`n_components` 超过可用通道/秩时**显式降级并记录**（`requested_n_components` + reason），不静默 |
+| S09 `run_classify` | `0 ≤ ic_threshold ≤ 1`；`0 ≤ rule_corr_threshold ≤ 1`；`rule_kurtosis_threshold ≥ 0`；`iclabel_min_channels ≥ 1` |
+| S11 `run_epoch` | `tmin < tmax`；`baseline[0] < baseline[1]` 且落在 `[tmin, tmax]`；`reject_peak_to_peak_uv ≥ 0` |
+| S12 `spectrum.run` | `0 < fmin < fmax ≤ sfreq/2`；`window_s > 0`；各频段 low < high；`peak_threshold ≥ 0`；`max_n_peaks ≥ 1`；`peak_width_limits` low < high；`alpha_peak_search` low < high 且落在 `[fmin, fmax]` |
+| S13 `erp.run` | `min_trials ≥ 1`；`baseline[0] < baseline[1]`；`peak_search_window[0] < peak_search_window[1]`；基线窗超出数据范围仍按既有降级规则处理，不抛错 |
+
+UI 专家模式须给 `number_input` 设置合理 min/max（与上表一致）；捕获 `ParamError/InputError` 后用 `st.error` 显示中文消息，不泄露 traceback。
+
 ## 4. 频谱分析（FR-04）
 
 - 方法：Welch（`spectrum.method=welch`），窗长 `window_s`（占位 4 s），`fmin` 1 Hz、`fmax` 40 Hz。
@@ -227,6 +260,7 @@ S01_read → S02_healthcheck → S03_notch → S04_bandpass → S05_bads_detect
 - 拓扑图需电极位置；缺失 → 降级为不可用并说明，功率表仍输出。
 - **已分段输入的截断状态（审查 01 L10）**：`meta.is_epoched=true` 的输入未由本工具滤波，**不得用 config 的 h_freq 推断截断**；`truncated_bands=None`、`truncation_status="unknown"`，reason 与报告注明「输入已分段，未由本工具滤波，截断状态未知」。由本工具从 Raw 分段得到的 Epochs（`meta.is_epoched=false`）仍按 config 低通判断截断。
 - 指标：`M-PSD-01` 1/f 拟合优度、`M-PSD-02` 谱峰是否清晰。
+- **S12 步骤记录数值（审查 02 批次 3 打底）**：`metrics_after` 必须写入 `band_power_absolute_uv2`（五频段逐通道，µV²）、`band_power_relative`（五频段逐通道）、`aperiodic_fit`（逐通道 r² / exponent / error / peaks）、`alpha_peaks`、`bands`，使报告数值可从步骤记录复核；不可用时写空结构而非缺省。
 - 频段定义必须写入报告（FR-04 验收硬要求）。
 
 ---
@@ -234,10 +268,17 @@ S01_read → S02_healthcheck → S03_notch → S04_bandpass → S05_bads_detect
 ## 5. ERP 分析（FR-05）
 
 - 按条件平均：`erp.event_id` 映射事件类型到条件；未映射的事件不参与平均并记录。
-- 基线校正：`erp.baseline`（占位 [-0.2, 0.0] s）。**已分段输入（审查 01 M10 裁决）**：若 `Epochs.baseline` 为 None（从 SET 读取时 MNE 不保留基线标记），按配置施加基线，步骤记录写 `baseline_source="config"`、`baseline_applied_by_tool=true`；若输入已带基线标记（`Epochs.baseline` 非 None），**不重复施加**，写 `baseline_source="input"`；基线窗超出数据时间范围时不施加、不崩溃，写 `baseline_source="unavailable"` 且状态降级。Raw 输入由 S11 按 `preprocess.epoch.baseline` 施加，ERP 不重复施加。步骤记录与报告均须注明基线的来源与窗口。
+- 基线校正：`erp.baseline`（占位 [-0.2, 0.0] s）。**基线来源由 pipeline 显式传递（审查 02 M5）**：
+  - **Raw 输入**：S11 已按 `preprocess.epoch.baseline` 施加，S11 记录 `baseline_source="tool_applied"`、`baseline_applied_by_tool=true` 与实际窗口；S13 接收该上下文，写同样来源并注明「S11 已施加，未重复施加」。
+  - **已分段输入且无基线标记**：S13 按配置施加，写 `baseline_source="tool_applied"`、`baseline_applied_by_tool=true`。
+  - **已分段输入且自带基线标记**：不重复施加，写 `baseline_source="input"`。
+  - **基线窗超出数据时间范围**：不施加、不崩溃，写 `baseline_source="unavailable"` 且状态降级。
+  - 禁止仅凭 `Epochs.baseline` 非空判定为 `input`；步骤记录与报告均须注明来源与窗口。
 - 峰值与潜伏期：在 `erp.peak_search_window`（占位 [0.05, 0.6] s）内搜索；成分名与搜索窗须按数据集校准，窗内无极值则记为不可用。
 - 最小 trial 数 `erp.min_trials`（占位 30，来自计划书 R-ERP-01）→ 低于则拒绝解读。
-- 指标：`M-ERP-01` 奇偶 trial 分半信度、`M-ERP-02` 标准化测量误差 SME。
+- 指标：`M-ERP-01` 奇偶 trial 分半信度、`M-ERP-02` 标准化测量误差 SME。**聚合口径（审查 02 M3）**：顶层 `M-ERP-01/02` 为跨条件均值，质量表必须标注「跨条件均值」；单条件值写入 `per_condition.<cond>.M-ERP-01/02`，规则只使用单条件值。
+- **事件语义（审查 02 M6）**：S13 结果与记录须包含 `event_semantics`（`kind`、`stimulus_locked`、逐条件说明与 `note`）。至少识别：PhysioNet EEGMMIDB 的 T0/T1/T2 为运动想象指令、非刺激锁定；EEGLAB `rt` 为反应时事件（反应锁定、非刺激锁定）、`square` 为视觉刺激事件；未识别时如实标注未知，报告第 5 节展示该说明，不做因果或认知表述。
+- **S13 步骤记录数值（审查 02 批次 3 打底）**：`metrics_after` 必须写入顶层跨条件均值、`per_condition.<cond>`（`M-ERP-01/02`、`n_trials`、`meets_min_trials`、`peaks` 含通道/幅度/潜伏期/极性）、`peak_search_window`、`event_semantics`、`baseline_source`、`baseline_applied_by_tool`、`baseline_applied`。
 - **M-ERP-01 口径（阶段 2 确定）**：奇数 trial 平均与偶数 trial 平均在搜索窗内逐通道 Pearson 相关后取均值；**不做 Spearman-Brown 校正**（规范允许但须写明，此处选择未校正）。trial 数 < 4 时不可用。
 - **M-ERP-02 口径（阶段 2 确定）**：采用**平均波幅口径的解析 SME** = 单 trial 窗内平均波幅的样本标准差（ddof=1）/ sqrt(N)，逐通道后取均值，单位 µV。这是均值标准误的定义式，已用独立 numpy 复算比对验证（`test_fr05_sme_matches_standard_error_definition`）。**峰值口径 SME 需 bootstrap，本阶段不实现**，报告须注明口径为平均波幅。
 - **峰值搜索口径**：在 `erp.peak_search_window` 内取**绝对值最大点**，记录幅度、潜伏期与极性。成分特异性搜索窗（如 P300、N170）待按数据集校准，当前为通用窗。
@@ -277,6 +318,9 @@ S01_read → S02_healthcheck → S03_notch → S04_bandpass → S05_bads_detect
 | S12_spectrum | `src/analysis/spectrum.py::run` | §4 |
 | S13_erp | `src/analysis/erp.py::run` | §5 |
 | S14_metrics | `src/metrics/rating.py::run` | 03-validation.md §1 |
+| S15_interpret | `src/interpret/engine.py::interpret`（`with_record=True`） | 04-interpretation.md |
+| S16_report | `src/export/report.py::build_report` | 05-ui-report.md §2 |
+| S17_repro | `src/export/repro.py::build_bundle` | 05-ui-report.md §3、02 §0 |
 
 已分段输入的步骤链见 §3.8。
 
@@ -349,3 +393,9 @@ S01_read → S02_healthcheck → S03_notch → S04_bandpass → S05_bads_detect
 | 2026-11-27 | v2.8 | 审查 01 L7：补第 7 节「实现索引（步骤 → 模块）」；§8.1 标题日期更新为 2026-11-27 复跑 | 章节号缺 §7，且 M6 复跑后标题日期未同步 | 第 7 节新增、8.1 标题；内容无实质变更 |
 | 2026-11-27 | v2.9 | 审查 01 L10：§4 写明已分段输入不套用 config 低通结论，`truncated_bands=None`、`truncation_status=unknown` 并注明「输入已分段，未由本工具滤波，截断状态未知」；Raw 分段来的 Epochs 仍按 config 判断 | 审查 01 L10 指出已分段输入实际未滤波却声称受 40 Hz 截断 | §4；新增 `test_fr04_epoched_input_truncation_unknown` |
 | 2026-11-27 | v2.10 | 审查复核遗留 R1：§8.2 的 reject 250 依据改为 6 被试合并校准（13 文件；R01 无可用 epoch，有效样本 6 个 R04 + EEGLAB 共 328 epochs；合并 p90 194.2 µV；250 µV 保留 96.55% / 最差 89.66%；证据 `outputs/calibration_multisubject.json`）；S001R04 数值降级为「阶段 1 单记录历史观察」；§3.6 引用同步为「6 被试合并」；README 首段改「不用于临床判断」 | 原 §8.2 仍以单记录数值支撑已标注 6 被试的阈值，口径混写 | §3.6、§8.2、README；**阈值取值 250 未变，无代码/配置/产物变更** |
+| 2026-11-27 | v2.11 | 审查 02 批次 2（M12/M5/M3/M6）：§2 写明已分段输入 M-HC-04 取总数据时长并进入 S02 记录与评级；§3.6 S11 显式记录 baseline_source=tool_applied 与窗口；§5 基线来源改为 tool_applied/input/unavailable 并由 pipeline 传递，M-ERP 顶层为跨条件均值、单条件写 per_condition，新增事件语义与 S13/S12 记录数值字段 | 审查 02 M12 摘要与指标矛盾、M5 Raw 基线误标、M3 指标口径混写、M6 低信度肯定句与事件语义缺失 | §2、§3.6、§4、§5；无阈值变更 |
+| 2026-11-27 | v2.12 | 审查 02 批次 3 M13：§0 增补 S15–S17 导出步骤记录定义（生成位置、内容、挂载方式）；manifest 写 S01–S16，S17 随返回值提供以规避自引用；§7 实现索引补 S15–S17 | 规范 17 步链此前只有 S01–S14 实际记录，审计缺口 | §0、§7；无阈值/代码行为变更（记录新增） |
+| 2026-11-27 | v2.13 | 审查 02 批次 4 M11：新增 §3.9 参数校验表（S03–S13 全部专家参数、ParamError/中文消息/不静默）；明确 ICA n_components 超可用通道时显式降级记录 | 专家模式非法参数曾抛未处理 ValueError/AssertionError；UI 显示 traceback | §3.9；无阈值变更 |
+| 2026-11-27 | v2.14 | 审查 02 批次 4 M10：S06 补 `preprocess.bads.interpolate_method`（spline/MNE，默认 spline）与非法值校验；§3.9 表同步 | 专家模式缺插值方法控件；config 与步骤参数未含方法 | §3.3/3.9、config、UI；默认值 spline，现有结果不变 |
+| 2026-11-27 | v2.15 | 审查 02 批次 5（L3）：头部版本号由 v2.13 同步到当前变更记录版本 v2.15（v2.14 内容变更见上一条） | 文档状态漂移清理；无规范内容变更 | 仅头部版本号；无阈值/代码变更 |
+| 2026-11-27 | v2.16 | 审查 02 复核 M2/M12：§0 增加 StepRecord 深拷贝快照约束（切断与 analysis 的共享引用）；§2 登记已分段 M-HC-04 报告注记的回归测试名 | 复核发现原地篡改 analysis 会同步改写来源记录，交叉校验失效；规范注记未落地且无测试 | §0、§2；**无阈值/算法变更** |

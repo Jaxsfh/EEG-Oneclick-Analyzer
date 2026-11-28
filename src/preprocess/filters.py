@@ -31,6 +31,14 @@ def run_notch(
         working = raw.copy()
         freqs = [float(f) for f in get(config, "preprocess.notch.freqs")]
         width = float(get(config, "preprocess.notch.width_hz"))
+        if width <= 0:
+            raise ParamError(
+                f"陷波带宽必须大于 0 Hz，当前为 {width}。请修改后重试。"
+            )
+        if any(freq <= 0 for freq in freqs):
+            raise ParamError(
+                f"陷波频率必须大于 0 Hz，当前为 {freqs}。请修改后重试。"
+            )
         nyquist = float(working.info["sfreq"]) / 2
         applicable = [f for f in freqs if f < nyquist]
         disabled = [f for f in freqs if f >= nyquist]

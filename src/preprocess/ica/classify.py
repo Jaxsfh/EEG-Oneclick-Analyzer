@@ -6,6 +6,9 @@ OI-02 已裁决：默认 iclabel，电极位置缺失或通道太少退回规则
 
 from __future__ import annotations
 
+import hashlib
+import importlib.util
+from importlib.resources import files
 from typing import Any
 
 import mne
@@ -45,11 +48,65 @@ def choose_method(
     return "iclabel", "默认使用 ICLabel（电极位置可用且通道数充足）。"
 
 
+def iclabel_weight_info() -> dict[str, Any]:
+    """定位 mne-icalabel 实际后端加载的权重文件并计算 SHA256（审查 02 M14）。"""
+    import mne_icalabel
+
+    backend = None
+    if importlib.util.find_spec("torch") is not None:
+        backend, filename = "torch", "ICLabelNet.pt"
+    elif importlib.util.find_spec("onnxruntime") is not None:
+        backend, filename = "onnx", "ICLabelNet.onnx"
+    else:
+        return {
+            "status": "unpinned",
+            "library": "mne-icalabel",
+            "library_version": mne_icalabel.__version__,
+            "model_name": "ICLabel",
+            "backend": None,
+            "weight_file": None,
+            "sha256": None,
+            "input_band_assumption": "设计输入频带 1–100 Hz；当前流水线输入 1–40 Hz 带通数据（不一致）。",
+            "validation_scope": "未在当前用户数据上做人工金标准准确率验证；概率仅作剔除依据。",
+            "note": "未找到 onnxruntime/torch 后端，权重无法固定。",
+        }
+    try:
+        resource = files("mne_icalabel.iclabel.network") / "assets" / filename
+        digest = hashlib.sha256(resource.read_bytes()).hexdigest()
+        status, note = "pinned", "权重随 mne-icalabel 安装包固定。"
+    except Exception as err:  # noqa: BLE001 - 无法定位时如实标 unpinned
+        return {
+            "status": "unpinned",
+            "library": "mne-icalabel",
+            "library_version": mne_icalabel.__version__,
+            "model_name": "ICLabel",
+            "backend": backend,
+            "weight_file": filename,
+            "sha256": None,
+            "input_band_assumption": "设计输入频带 1–100 Hz；当前流水线输入 1–40 Hz 带通数据（不一致）。",
+            "validation_scope": "未在当前用户数据上做人工金标准准确率验证；概率仅作剔除依据。",
+            "note": f"权重不可定位：{type(err).__name__}: {err}；复现性受限。",
+        }
+    return {
+        "status": status,
+        "library": "mne-icalabel",
+        "library_version": mne_icalabel.__version__,
+        "model_name": "ICLabel",
+        "backend": backend,
+        "weight_file": filename,
+        "sha256": digest,
+        "input_band_assumption": "设计输入频带 1–100 Hz；当前流水线输入 1–40 Hz 带通数据（不一致）。",
+        "validation_scope": "未在当前用户数据上做人工金标准准确率验证；概率仅作剔除依据。",
+        "note": note,
+    }
+
+
 def classify_iclabel(
     raw: mne.io.BaseRaw, ica: mne.preprocessing.ICA, config: dict[str, Any]
 ) -> dict[str, Any]:
     import mne_icalabel
 
+    weight_info = iclabel_weight_info()
     result = mne_icalabel.label_components(raw, ica, method="iclabel")
     labels = list(result["labels"])
     proba = np.asarray(result["y_pred_proba"], dtype=float)
@@ -74,6 +131,7 @@ def classify_iclabel(
         "rejected_detail": [
             {"index": i, "label": labels[i], "proba": float(proba[i])} for i in rejected
         ],
+        "weight_info": weight_info,
     }
 
 
@@ -111,6 +169,7 @@ def classify_rule(
         "proba": [None] * len(kurtoses),
         "scores": [],
         "threshold": corr_threshold,
+        "kurtosis_threshold": kurtosis_threshold,
         "eog_reference_kind": reference_kind,
         "correlations": correlations,
         "kurtoses": kurtoses,

@@ -8,10 +8,49 @@ from __future__ import annotations
 from typing import Any
 
 import mne
+import numpy as np
 
 from core.config import get
+from core.figures import save_figure
 from core.step_record import StepRecord, Timer, fingerprint, software_versions
 from metrics.values import epoch_retention, rejection_distribution
+from preprocess.filters import ParamError
+
+
+def _save_epoch_figure(
+    n_total: int,
+    n_keep: int,
+    distribution: dict[str, int],
+    condition_counts: dict[str, int],
+    out_dir: str | Path | None,
+) -> list[dict[str, str]]:
+    if out_dir is None:
+        return []
+    import matplotlib.pyplot as plt
+
+    figure, axes = plt.subplots(1, 3, figsize=(12, 3.5), constrained_layout=True)
+    axes[0].bar(["保留", "拒绝"], [n_keep, max(0, n_total - n_keep)], color=["#4a7ebb", "#c0392b"])
+    axes[0].set_title("候选 epoch 保留/拒绝")
+    axes[0].set_ylabel("count")
+    reasons = list(distribution.items())
+    if reasons:
+        axes[1].bar([key for key, _ in reasons], [value for _, value in reasons], color="#e67e22")
+        axes[1].tick_params(axis="x", rotation=30, labelsize=7)
+    else:
+        axes[1].text(0.5, 0.5, "无拒绝原因", ha="center", va="center", transform=axes[1].transAxes)
+    axes[1].set_title("拒绝原因分布")
+    axes[1].set_ylabel("count")
+    if condition_counts:
+        axes[2].bar(list(condition_counts), list(condition_counts.values()), color="#27ae60")
+        axes[2].tick_params(axis="x", rotation=30, labelsize=7)
+    else:
+        axes[2].text(0.5, 0.5, "无保留试次", ha="center", va="center", transform=axes[2].transAxes)
+    axes[2].set_title("保留试次按条件")
+    axes[2].set_ylabel("count")
+    return save_figure(
+        figure, out_dir, "S11_epoch.png",
+        "分段保留、拒绝原因与条件试次概览",
+    )
 
 
 def run_epoch(
@@ -19,16 +58,37 @@ def run_epoch(
     config: dict[str, Any],
     order: int,
     meta: dict[str, Any],
+    figures_dir: str | Path | None = None,
 ) -> tuple[Any, StepRecord]:
     with Timer() as timer:
         tmin = float(get(config, "preprocess.epoch.tmin"))
         tmax = float(get(config, "preprocess.epoch.tmax"))
-        baseline = tuple(get(config, "preprocess.epoch.baseline"))
+        baseline_value = get(config, "preprocess.epoch.baseline")
+        if not baseline_value or len(baseline_value) != 2:
+            raise ParamError("分段基线必须为 [start, end] 两元素区间。请修改后重试。")
+        baseline = (float(baseline_value[0]), float(baseline_value[1]))
         reject_uv = float(get(config, "preprocess.epoch.reject_peak_to_peak_uv"))
         enabled = bool(get(config, "preprocess.epoch.enabled"))
+        if tmin >= tmax:
+            raise ParamError(
+                f"分段窗口非法：tmin={tmin} 必须小于 tmax={tmax}。请修改后重试。"
+            )
+        if baseline[0] >= baseline[1]:
+            raise ParamError(
+                f"基线区间非法：start={baseline[0]} 必须小于 end={baseline[1]}。"
+            )
+        if baseline[0] < tmin or baseline[1] > tmax:
+            raise ParamError(
+                f"基线区间 {list(baseline)} 必须落在分段窗口 [{tmin}, {tmax}] 内。"
+            )
+        if reject_uv < 0:
+            raise ParamError(
+                f"峰峰值拒绝阈值必须 ≥ 0 µV，当前为 {reject_uv}。请修改后重试。"
+            )
         params = {
             "tmin": tmin, "tmax": tmax, "baseline": list(baseline),
             "reject_peak_to_peak_uv": reject_uv, "enabled": enabled,
+            "baseline_source": None, "baseline_applied_by_tool": False,
         }
 
         def skipped(reason: str) -> tuple[Any, StepRecord]:
@@ -65,9 +125,20 @@ def run_epoch(
         n_total = len(events)
         n_keep = len(epochs)
         distribution = rejection_distribution(epochs.drop_log)
+        condition_counts = {
+            name: int(np.sum(epochs.events[:, 2] == code))
+            for name, code in event_id.items()
+        }
+        figures = _save_epoch_figure(
+            n_total, n_keep, distribution, condition_counts, figures_dir
+        )
         record = StepRecord(
             step_id="S11_epoch", order=order, name="分段", requirement="FR-03",
-            params={**params, "event_id": event_id},
+            params={
+                **params, "event_id": event_id,
+                "baseline_source": "tool_applied",
+                "baseline_applied_by_tool": True,
+            },
             status="ok",
             reason=(
                 f"按事件 {list(event_id)} 分段 [{tmin}, {tmax}] s，基线 {list(baseline)} s，"
@@ -81,6 +152,7 @@ def run_epoch(
                 "n_total": n_total,
                 "event_id": event_id,
             },
+            figures=figures,
             duration_s=timer.elapsed, input_hash=fingerprint(raw),
             output_hash=fingerprint(epochs), software=software_versions(),
         )

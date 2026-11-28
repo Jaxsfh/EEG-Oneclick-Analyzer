@@ -1,4 +1,4 @@
-"""FR-09 规则化解读引擎（25 条规则）。
+"""FR-09 规则化解读引擎（26 条规则）。
 
 规范来源：specs/04-interpretation.md。
 - 数值只从步骤记录 / 指标表取，模板不手写数值；
@@ -8,11 +8,15 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 from dataclasses import dataclass
 from typing import Any
 
 from core.config import get
+from core.step_record import StepRecord, Timer, software_versions
+from interpret.evidence import EvidenceError, resolve_evidence, values_match
 
 
 class InterpretationError(RuntimeError):
@@ -98,7 +102,7 @@ def _rule_hc(facts: Facts) -> list[Interpretation]:
     if n_total == 0:
         items.append(Interpretation(
             "R-HC-01", "总通道数为 0，无法计算坏道比例，不提供相关解读。",
-            [_ev("M-HC-01", "n_total", 0)], True,
+            [_ev("summary.n_channels", "value", 0)], True,
         ))
     elif ratio is not None and threshold is not None and ratio > threshold:
         items.append(Interpretation(
@@ -108,7 +112,7 @@ def _rule_hc(facts: Facts) -> list[Interpretation]:
             [
                 _ev("M-HC-01", "value", ratio),
                 _ev("M-HC-01", "n_bad", n_bad),
-                _ev("M-HC-01", "n_total", n_total),
+                _ev("summary.n_channels", "value", n_total),
             ],
         ))
 
@@ -207,7 +211,7 @@ def _rule_ica(facts: Facts) -> list[Interpretation]:
             f"剩余方差保留率为 {_pct(var_ratio)}。",
             [
                 _ev("M-ICA-01", "value", n_rejected),
-                _ev("M-ICA-02", "value", detail),
+                _ev("M-ICA-02", "detail", detail),
                 _ev("M-ICA-05", "value", var_ratio),
             ],
         ))
@@ -324,9 +328,8 @@ def _rule_psd(facts: Facts) -> list[Interpretation]:
                 f"高于 1/f 背景 {_num(best.get('height'), 2)} dB 的谱峰，处于 alpha 频段范围内。",
                 [
                     _ev("M-PSD-02", "value", peak_height),
-                    _ev("M-PSD-02", "peak_freq_hz", best.get("center_freq")),
-                    _ev("M-PSD-02", "peak_height_db", best.get("height")),
-                    _ev("M-PSD-02", "channel", best.get("channel")),
+                    _ev(f"spectrum.alpha_peaks.{best.get('channel')}", "center_freq", best.get("center_freq")),
+                    _ev(f"spectrum.alpha_peaks.{best.get('channel')}", "height", best.get("height")),
                 ],
             ))
 
@@ -350,12 +353,18 @@ def _rule_psd(facts: Facts) -> list[Interpretation]:
             "各频段相对功率为："
             + "、".join(f"{band} {_pct(means[band])}" for band in bands)
             + f"。频段定义见方法描述；{gamma_note}",
-            [_ev("M-PSD-03", band, means[band]) for band in bands],
+            [
+                _ev(f"spectrum.band_power_relative.{band}", "mean", means[band])
+                for band in bands
+            ],
         ))
     else:
         items.append(Interpretation(
             "R-PSD-03", "部分频段功率不可用，不提供完整频段功率解读。",
-            [_ev("M-PSD-03", band, means[band]) for band in bands], True,
+            [
+                _ev(f"spectrum.band_power_relative.{band}", "mean", means[band])
+                for band in bands
+            ], True,
         ))
     return items
 
@@ -364,21 +373,33 @@ def _rule_erp(facts: Facts) -> list[Interpretation]:
     record = facts.record("S13_erp")
     if facts.erp is None:
         reason = record.reason if record is not None else "无 ERP 步骤记录"
+        evidence = (
+            [
+                _ev("record.S13_erp.status", "value", record.status),
+                _ev("record.S13_erp.reason", "value", record.reason),
+            ]
+            if record is not None else []
+        )
         return [Interpretation(
-            "R-ERP-04", f"未执行 ERP 分析：{reason}",
-            [_ev("M-ERP-01", "value", None)], True,
+            "R-ERP-04", f"未执行 ERP 分析：{reason}", evidence, True,
         )]
     min_trials = int(facts.erp.get("min_trials", 0))
     sme_limit = facts.threshold("M-ERP-02")
+    reliability_limit = facts.threshold("M-ERP-01")
     items: list[Interpretation] = []
     for condition, data in facts.erp.get("conditions", {}).items():
+        reliability_id = f"per_condition.{condition}.M-ERP-01"
+        sme_id = f"per_condition.{condition}.M-ERP-02"
         n_trials = data.get("n_trials")
         if n_trials is not None and n_trials < min_trials:
             items.append(Interpretation(
                 "R-ERP-01",
                 f"在 {condition} 条件下，可用 trial 数为 {n_trials}，低于 {min_trials}，"
                 "ERP 结果不稳定，本报告不提供该条件的 ERP 解读。",
-                [_ev("M-ERP-01", "n_trials", n_trials), _ev("M-ERP-02", "min_trials", min_trials)],
+                [
+                    _ev(f"erp.conditions.{condition}.n_trials", "value", n_trials),
+                    _ev("erp.min_trials", "value", min_trials),
+                ],
                 True,
             ))
             continue
@@ -386,7 +407,7 @@ def _rule_erp(facts: Facts) -> list[Interpretation]:
         if sme is None or sme_limit is None:
             items.append(Interpretation(
                 "R-ERP-02", f"在 {condition} 条件下，标准化测量误差不可用，不予解读。",
-                [_ev("M-ERP-02", "value", sme)], True,
+                [_ev(sme_id, "value", sme)], True,
             ))
             continue
         if sme > sme_limit:
@@ -394,21 +415,38 @@ def _rule_erp(facts: Facts) -> list[Interpretation]:
                 "R-ERP-02",
                 f"在 {condition} 条件下，标准化测量误差为 {_num(sme, 2)} µV，"
                 f"高于 {_num(sme_limit, 1)} µV，数据不足，不予解读。",
-                [_ev("M-ERP-02", "value", sme), _ev("M-ERP-02", "threshold", sme_limit)],
+                [
+                    _ev(sme_id, "value", sme),
+                    _ev("config.metrics.thresholds.M-ERP-02.yellow", "value", sme_limit),
+                ],
                 True,
             ))
             continue
         reliability = data.get("split_half_reliability")
+        if reliability is not None and reliability_limit is not None and reliability < reliability_limit:
+            items.append(Interpretation(
+                "R-ERP-05",
+                f"在 {condition} 条件下，奇偶分半信度为 {_num(reliability, 3)}，"
+                f"低于红档阈值 {_num(reliability_limit, 2)}，峰值结果不稳定，"
+                "本报告不提供该条件的肯定性峰值解读。",
+                [
+                    _ev(reliability_id, "value", reliability),
+                    _ev("config.metrics.thresholds.M-ERP-01.yellow", "value", reliability_limit),
+                ],
+                True,
+            ))
+            continue
         peaks = data.get("peaks") or []
         best = max(peaks, key=lambda peak: abs(peak.get("peak_amplitude_uv", 0.0))) if peaks else None
         if reliability is None or best is None:
             items.append(Interpretation(
                 "R-ERP-03",
                 f"在 {condition} 条件下，分半信度或峰值不可用，不提供该条件的 ERP 解读。",
-                [_ev("M-ERP-01", "value", reliability)], True,
+                [_ev(reliability_id, "value", reliability)], True,
             ))
             continue
         window = facts.erp.get("peak_search_window", [0.0, 0.0])
+        peak_id = f"erp.conditions.{condition}.peaks.{best.get('channel')}"
         items.append(Interpretation(
             "R-ERP-03",
             f"在 {condition} 条件下，{best.get('channel')} 的峰值幅度为 "
@@ -417,11 +455,11 @@ def _rule_erp(facts: Facts) -> list[Interpretation]:
             f"{_num(window[0] * 1000, 0)}–{_num(window[1] * 1000, 0)} ms）；"
             f"奇偶分半信度为 {_num(reliability, 3)}。",
             [
-                _ev("M-ERP-01", "value", reliability),
-                _ev("M-ERP-02", "value", sme),
-                _ev("M-ERP-03", "peak_amplitude_uv", best.get("peak_amplitude_uv")),
-                _ev("M-ERP-03", "peak_latency_ms", best.get("peak_latency_ms")),
-                _ev("M-ERP-03", "channel", best.get("channel")),
+                _ev(reliability_id, "value", reliability),
+                _ev(sme_id, "value", sme),
+                _ev(peak_id, "peak_amplitude_uv", best.get("peak_amplitude_uv")),
+                _ev(peak_id, "peak_latency_ms", best.get("peak_latency_ms")),
+                _ev("erp.peak_search_window", "value", window),
             ],
         ))
     return items
@@ -432,7 +470,7 @@ def _rule_limitations(facts: Facts) -> list[Interpretation]:
         Interpretation(
             "R-LIM-01",
             "本报告基于单被试单次记录，未做被试间或组间统计检验，不用于临床判断。",
-            [_ev("meta", "n_subjects", 1)],
+            [],
         )
     ]
     n_channels = int(facts.summary.get("n_channels", 0) or 0)
@@ -441,38 +479,37 @@ def _rule_limitations(facts: Facts) -> list[Interpretation]:
         items.append(Interpretation(
             "R-LIM-02",
             f"通道数为 {n_channels}，空间覆盖有限，拓扑与源定位相关结论受限。",
-            [_ev("meta", "n_channels", n_channels)],
+            [_ev("summary.n_channels", "value", n_channels)],
         ))
-    uncalibrated = sum(
-        1 for row in facts.table.values()
-        if row.get("thresholds") and not row.get("calibrated")
+    uncalibrated = (facts.result.analysis.get("metrics") or {}).get(
+        "uncalibrated_threshold_count"
     )
     if uncalibrated:
         items.append(Interpretation(
             "R-LIM-03",
             f"质量评级阈值中有 {uncalibrated} 项为占位经验值，尚未在测试数据上校准，评级仅供参考。",
-            [_ev("metrics", "n_uncalibrated", uncalibrated)],
+            [_ev("metrics.uncalibrated_threshold_count", "value", uncalibrated)],
         ))
     if not facts.meta.get("montage_available", True):
         items.append(Interpretation(
             "R-LIM-04", "电极位置信息缺失，拓扑图与空间插值不可用，已按降级策略处理。",
-            [_ev("meta", "montage_available", False)],
+            [_ev("meta.montage_available", "value", False)],
         ))
     if bool(get(facts.config, "dl.denoise.enabled")):
         items.append(Interpretation(
             "R-LIM-05", "深度学习模块仅在半合成基准上验证，对真实数据的泛化能力未知。",
-            [_ev("meta", "dl_enabled", True)],
+            [_ev("config.dl.denoise.enabled", "value", True)],
         ))
     if facts.meta.get("is_epoched"):
         items.append(Interpretation(
             "R-LIM-06", "输入已是分段数据，本工具未对其做预处理，因此无法评价其预处理质量。",
-            [_ev("meta", "is_epoched", True)],
+            [_ev("meta.is_epoched", "value", True)],
         ))
     ica_record = facts.record("S10_ica_apply")
     if not facts.meta.get("eog_channels") and ica_record is not None and ica_record.status == "ok":
         items.append(Interpretation(
             "R-LIM-07", "前额方差下降不能区分眼电与脑活动。",
-            [_ev("meta", "eog_channels", [])],
+            [_ev("meta.eog_channels", "value", [])],
         ))
     return items
 
@@ -516,14 +553,71 @@ def check_forbidden(text: str, config: dict[str, Any]) -> None:
         raise InterpretationError(f"解读文本含条件式禁用表达「{violation}」：{text}")
 
 
-def interpret(result: Any, config: dict[str, Any]) -> list[Interpretation]:
-    """对一次流水线结果生成解读句列表（确定性）。"""
-    facts = Facts(result, config)
-    items: list[Interpretation] = []
-    for rule in RULES:
-        items.extend(rule(facts) or [])
-    for item in items:
-        if not item.text:
-            raise InterpretationError(f"规则 {item.rule_id} 生成了空句")
-        check_forbidden(item.text, config)
-    return items
+def _digest(value: Any) -> str:
+    payload = json.dumps(value, ensure_ascii=False, sort_keys=True, default=str)
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def build_interpret_record(
+    result: Any,
+    config: dict[str, Any],
+    items: list[Interpretation],
+    duration_s: float = 0.0,
+) -> StepRecord:
+    """构造 S15_interpret 审计记录（供 interpret / build_report 共用）。"""
+    record = StepRecord(
+        step_id="S15_interpret", order=15, name="解读生成", requirement="FR-09",
+        params={
+            "n_rules": len({item.rule_id for item in items}),
+            "forbidden_words": list(get(config, "interpret.forbidden_words")),
+        },
+        status="ok",
+        reason=(
+            f"生成 {len(items)} 条解读（拒绝 {sum(item.is_refusal for item in items)} 条），"
+            "全部证据已解析并与结果一致。"
+        ),
+        metrics_after={
+            "n_interpretations": len(items),
+            "n_refusals": sum(item.is_refusal for item in items),
+            "rule_ids": sorted({item.rule_id for item in items}),
+        },
+        duration_s=duration_s,
+        input_hash=_digest(result.analysis.get("metrics", {}).get("table", [])),
+        output_hash=_digest([item.to_dict() for item in items]),
+        software=software_versions(),
+    )
+    return record
+
+
+def interpret(
+    result: Any,
+    config: dict[str, Any],
+    with_record: bool = False,
+) -> list[Interpretation] | tuple[list[Interpretation], StepRecord]:
+    """对一次流水线结果生成解读句列表（确定性）；with_record=True 时附 S15 记录。"""
+    with Timer() as timer:
+        facts = Facts(result, config)
+        items: list[Interpretation] = []
+        for rule in RULES:
+            items.extend(rule(facts) or [])
+        for item in items:
+            if not item.text:
+                raise InterpretationError(f"规则 {item.rule_id} 生成了空句")
+            check_forbidden(item.text, config)
+            for entry in item.evidence:
+                try:
+                    actual = resolve_evidence(result, config, entry)
+                except EvidenceError as err:
+                    raise InterpretationError(
+                        f"规则 {item.rule_id} 的证据无法解析：{err}"
+                    ) from err
+                if not values_match(actual, entry["value"]):
+                    raise InterpretationError(
+                        f"规则 {item.rule_id} 的证据 {entry['metric_id']}.{entry['field']} "
+                        f"期望 {entry['value']}，实际 {actual}"
+                    )
+        if not with_record:
+            return items
+        record = build_interpret_record(result, config, items, timer.elapsed)
+    record.duration_s = timer.elapsed
+    return items, record

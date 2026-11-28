@@ -15,6 +15,7 @@ from core.config import load_config
 from core.pipeline import run_pipeline
 from export.report import ReportError, build_report, export_pdf, write_report
 from export.repro import build_bundle
+from interpret.engine import interpret
 from preprocess.filters import ParamError
 from reading.loader import InputError
 from ui.view import apply_param_overrides, build_param_controls, build_view
@@ -40,8 +41,67 @@ def _run(path: Path, config: dict):
     return run_pipeline(path, config, figures_dir=figures)
 
 
+def _run_with_status(path: Path, config: dict):
+    with st.status("正在执行分析（S01–S14）...", expanded=True) as status:
+        progress = st.progress(0)
+        st.write("读取 → 体检 → 预处理 → 频谱 / ERP → 质量指标")
+        try:
+            result = _run(path, config)
+        except Exception:
+            status.update(label="分析失败", state="error", expanded=True)
+            raise
+        progress.progress(100)
+        status.update(label="分析完成", state="complete", expanded=False)
+        return result
+
+
 def _show_error(exc: Exception) -> None:
     st.error(str(exc))
+
+
+def _render_control(control: dict):
+    key = control["key"]
+    kind = control["kind"]
+    value = control["value"]
+    widget_key = f"param_{key}"
+    if kind == "bool":
+        return st.checkbox(control["label"], value=bool(value), key=widget_key)
+    if kind == "int":
+        return st.number_input(
+            control["label"], min_value=int(control.get("min", 1)),
+            max_value=int(control.get("max", 10000)),
+            value=int(value), step=int(control.get("step", 1)), key=widget_key,
+        )
+    if kind == "float":
+        return st.number_input(
+            control["label"], min_value=float(control.get("min", -1e6)),
+            max_value=float(control.get("max", 1e6)),
+            value=float(value), step=float(control.get("step", 0.1)), key=widget_key,
+        )
+    if kind == "choice":
+        options = list(control["options"])
+        index = options.index(value) if value in options else 0
+        return st.selectbox(control["label"], options, index=index, key=widget_key)
+    if kind == "choice_list":
+        options = list(control["options"])
+        current = value[0] if isinstance(value, (list, tuple)) and value else options[0]
+        index = options.index(current) if current in options else 0
+        return [st.selectbox(control["label"], options, index=index, key=widget_key)]
+    if kind == "range":
+        low, high = float(value[0]), float(value[1])
+        columns = st.columns(2)
+        low_value = columns[0].number_input(
+            f"{control['label']} 下限", min_value=float(control.get("min", -1e6)),
+            max_value=float(control.get("max", 1e6)), value=low,
+            step=float(control.get("step", 0.1)), key=f"{widget_key}_low",
+        )
+        high_value = columns[1].number_input(
+            f"{control['label']} 上限", min_value=float(control.get("min", -1e6)),
+            max_value=float(control.get("max", 1e6)), value=high,
+            step=float(control.get("step", 0.1)), key=f"{widget_key}_high",
+        )
+        return [low_value, high_value]
+    raise ValueError(f"未知控件类型：{kind}")
 
 
 def main() -> None:
@@ -59,32 +119,29 @@ def main() -> None:
     config = st.session_state.get("config") or load_config()
 
     if mode == "expert":
-        with st.expander("专家参数（修改后重跑）", expanded=False):
-            overrides: dict[str, object] = {}
-            for control in build_param_controls(config, mode):
-                if control["kind"] == "int":
-                    overrides[control["key"]] = st.number_input(
-                        control["label"], value=int(control["value"]), step=1, key=f"param_{control['key']}"
+        controls = build_param_controls(config, mode)
+        overrides: dict[str, object] = {}
+        group_names = list(dict.fromkeys(control["group"] for control in controls))
+        for group_name in group_names:
+            with st.expander(group_name, expanded=False):
+                for control in controls:
+                    if control["group"] == group_name:
+                        overrides[control["key"]] = _render_control(control)
+        if st.button("应用参数并重跑"):
+            try:
+                new_config = apply_param_overrides(config, overrides)
+                if "input_path" in st.session_state:
+                    new_result = _run_with_status(
+                        Path(st.session_state["input_path"]), new_config
                     )
+                    st.session_state["config"] = new_config
+                    st.session_state["result"] = new_result
+                    st.success("已按新参数重跑。")
                 else:
-                    overrides[control["key"]] = st.number_input(
-                        control["label"], value=float(control["value"]), step=0.1, key=f"param_{control['key']}"
-                    )
-            if st.button("应用参数并重跑"):
-                try:
-                    config = apply_param_overrides(config, overrides)
-                    st.session_state["config"] = config
-                    if "input_path" in st.session_state:
-                        st.session_state["result"] = _run(Path(st.session_state["input_path"]), config)
-                        st.success("已按新参数重跑。")
-                    else:
-                        st.info("参数已保存；上传文件后可一键分析。")
-                except KeyError as exc:
-                    _show_error(exc)
-                except ParamError as exc:
-                    _show_error(exc)
-                except InputError as exc:
-                    _show_error(exc)
+                    st.session_state["config"] = new_config
+                    st.info("参数已保存；上传文件后可一键分析。")
+            except Exception as exc:  # 可读提示，不泄露 traceback
+                _show_error(exc)
 
     if st.button("一键分析", type="primary"):
         if uploaded is None:
@@ -97,8 +154,8 @@ def main() -> None:
                     _save_upload(companion, directory)
                 st.session_state["input_path"] = str(path)
                 st.session_state["config"] = config
-                st.session_state["result"] = _run(path, config)
-            except (InputError, ParamError) as exc:
+                st.session_state["result"] = _run_with_status(path, config)
+            except Exception as exc:  # 可读提示，不泄露 traceback
                 _show_error(exc)
 
     result = st.session_state.get("result")
@@ -159,9 +216,22 @@ def main() -> None:
             use_container_width=True,
         )
 
+    st.subheader("规则化解读")
+    try:
+        for item in interpret(result, config):
+            text = f"{item.rule_id}：{item.text}"
+            if item.is_refusal:
+                st.warning(text)
+            else:
+                st.write(text)
+    except Exception as exc:  # 预览失败不泄露 traceback
+        _show_error(exc)
+
     st.subheader("导出")
+    report_bundle = None
     try:
         bundle = build_report(result, config)
+        report_bundle = bundle
         html_path = write_report(bundle, _workdir() / "report.html")
         st.download_button(
             "下载 HTML 报告", html_path.read_bytes(),
@@ -179,11 +249,12 @@ def main() -> None:
         _show_error(exc)
 
     try:
-        zip_path = build_bundle(
-            result, st.session_state["input_path"], _workdir() / "repro_bundle.zip"
+        zip_bundle = build_bundle(
+            result, st.session_state["input_path"], _workdir() / "repro_bundle.zip",
+            records=report_bundle.records if report_bundle is not None else None,
         )
         st.download_button(
-            "下载复现包", zip_path.read_bytes(),
+            "下载复现包", zip_bundle.path.read_bytes(),
             file_name="repro_bundle.zip", mime="application/zip",
         )
     except Exception as exc:  # 复现包失败需可读提示，不抛出 traceback

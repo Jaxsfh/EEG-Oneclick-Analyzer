@@ -1,4 +1,4 @@
-"""FR-09 逐规则单元测试（25 条，规则表见 specs/04-interpretation.md §4）。"""
+"""FR-09 逐规则单元测试（26 条，规则表见 specs/04-interpretation.md §4）。"""
 
 from __future__ import annotations
 
@@ -21,8 +21,18 @@ def _items(result, config, rule_id):
 
 
 def _erp_with_sme(result, condition: str, value: float):
+    return _erp_with_condition_values(result, {condition: {"sme_uv": value}})
+
+
+def _erp_with_condition_values(result, changes: dict[str, dict]):
     erp = deepcopy(result.analysis["erp"])
-    erp["conditions"][condition]["sme_uv"] = value
+    for condition, values in changes.items():
+        erp["conditions"][condition].update(values)
+        if condition in erp.get("per_condition", {}):
+            if "sme_uv" in values:
+                erp["per_condition"][condition]["M-ERP-02"] = values["sme_uv"]
+            if "split_half_reliability" in values:
+                erp["per_condition"][condition]["M-ERP-01"] = values["split_half_reliability"]
     return override_analysis(result, erp=erp)
 
 
@@ -106,7 +116,7 @@ def test_rule_epo_01(eeglab_pipeline, default_config):
 def test_rule_psd_01(eeglab_pipeline, default_config):
     items = _items(eeglab_pipeline, default_config, "R-PSD-01")
     assert items and not items[0].is_refusal
-    assert any(ev["field"] == "peak_freq_hz" for ev in items[0].evidence)
+    assert any(ev["field"] == "center_freq" for ev in items[0].evidence)
 
 
 def test_rule_psd_02(eeglab_pipeline, default_config):
@@ -143,13 +153,52 @@ def test_rule_erp_02(eeglab_pipeline, default_config):
 
 def test_rule_erp_03(eeglab_pipeline, default_config):
     items = _items(eeglab_pipeline, default_config, "R-ERP-03")
-    assert items and not items[0].is_refusal
+    assert items and all(not item.is_refusal for item in items)
+    # EEGLAB rt 的分半信度 0.342 落红档，由 R-ERP-05 拒绝，只剩 square 肯定句
+    assert all("square" in item.text for item in items)
     assert any(ev["field"] == "peak_latency_ms" for ev in items[0].evidence)
 
 
 def test_rule_erp_04(eeglab_pipeline, default_config):
     items = _items(_erp_skipped(eeglab_pipeline), default_config, "R-ERP-04")
     assert items and items[0].is_refusal and "未执行 ERP" in items[0].text
+
+
+def test_rule_erp_05(eeglab_pipeline, default_config):
+    """审查 02 M6：单条件 M-ERP-01 红档（rt 0.342）直接拒绝肯定性峰值句。"""
+    items = _items(eeglab_pipeline, default_config, "R-ERP-05")
+    assert items and items[0].is_refusal
+    assert "rt" in items[0].text and "0.342" in items[0].text
+    assert any(
+        ev["metric_id"] == "per_condition.rt.M-ERP-01" for ev in items[0].evidence
+    )
+    assert not any(
+        item.rule_id == "R-ERP-03" and "rt" in item.text
+        for item in interpret(eeglab_pipeline, default_config)
+    )
+
+
+def test_rule_erp_02_condition_red_but_mean_not_red(eeglab_pipeline, default_config):
+    """单条件 SME 超限、跨条件均值未超限时，仍拒绝该条件。"""
+    result = _erp_with_condition_values(
+        eeglab_pipeline,
+        {
+            "rt": {"sme_uv": 2.5, "split_half_reliability": 0.9},
+            "square": {"sme_uv": 0.6, "split_half_reliability": 0.9},
+        },
+    )
+    mean_sme = (2.5 + 0.6) / 2
+    assert mean_sme <= 2.0
+    refusals = _items(result, default_config, "R-ERP-02")
+    assert any("rt" in item.text and item.is_refusal for item in refusals)
+    assert not any(
+        item.rule_id == "R-ERP-03" and "rt" in item.text
+        for item in interpret(result, default_config)
+    )
+    assert any(
+        item.rule_id == "R-ERP-03" and "square" in item.text
+        for item in interpret(result, default_config)
+    )
 
 
 def test_rule_dl_01(eeglab_pipeline, default_config):

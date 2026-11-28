@@ -11,6 +11,7 @@ import mne
 import numpy as np
 import pytest
 
+from analysis.erp import run as run_erp
 from analysis.spectrum import run as run_spectrum
 from core.config import load_config
 from core.pipeline import run_pipeline
@@ -375,6 +376,90 @@ def test_fr03_invalid_param_above_nyquist(eeglab_raw, default_config):
     config["preprocess"]["bandpass"]["h_freq"] = 500.0
     with pytest.raises(ParamError):
         run_bandpass(raw, config, order=4, reference_raw=raw)
+
+
+def test_fr03_invalid_ica_components(eeglab_raw, default_config):
+    """审查 02 M11：n_components=0/-1 必须抛 ParamError。"""
+    raw, meta = eeglab_raw
+    for value in (0, -1):
+        config = load_config()
+        config["preprocess"]["ica"]["n_components"] = value
+        with pytest.raises(ParamError) as excinfo:
+            run_fit(raw, config, order=8)
+        assert "ICA 成分数" in str(excinfo.value)
+
+
+def test_fr03_invalid_epoch_window_and_reject(eeglab_raw, default_config):
+    """审查 02 M11：tmin=tmax、reject<0 必须抛 ParamError。"""
+    raw, meta = eeglab_raw
+    config = load_config()
+    config["preprocess"]["epoch"]["tmin"] = 0.8
+    config["preprocess"]["epoch"]["tmax"] = 0.8
+    with pytest.raises(ParamError) as excinfo:
+        run_epoch(raw, config, order=11, meta=meta)
+    assert "tmin" in str(excinfo.value) and "tmax" in str(excinfo.value)
+
+    config = load_config()
+    config["preprocess"]["epoch"]["reject_peak_to_peak_uv"] = -100
+    with pytest.raises(ParamError) as excinfo:
+        run_epoch(raw, config, order=11, meta=meta)
+    assert "峰峰值" in str(excinfo.value)
+
+
+def test_fr03_invalid_ic_threshold(eeglab_raw, default_config):
+    """审查 02 M11：ic_threshold=2 必须抛 ParamError。"""
+    raw, meta = eeglab_raw
+    config = load_config()
+    config["dl"]["ic_threshold"] = 2.0
+    with pytest.raises(ParamError) as excinfo:
+        run_classify(raw, None, config, order=9, meta=meta)
+    assert "ICLabel 剔除阈值" in str(excinfo.value)
+
+
+def test_fr03_invalid_other_step_params(eeglab_raw, eeglab_pipeline, default_config):
+    """审查 02 M11：S03/S05/S06/S07/S12/S13 的非法参数统一为 ParamError。"""
+    raw, meta = eeglab_raw
+
+    config = load_config()
+    config["preprocess"]["notch"]["width_hz"] = 0.0
+    with pytest.raises(ParamError):
+        run_notch(raw, config, order=3)
+
+    config = load_config()
+    config["preprocess"]["bads"]["corr_threshold"] = 1.5
+    with pytest.raises(ParamError):
+        run_detect(raw, config, order=5)
+
+    config = load_config()
+    config["preprocess"]["bads"]["min_neighbors"] = 5
+    config["preprocess"]["bads"]["n_neighbors_for_metric"] = 4
+    with pytest.raises(ParamError):
+        run_interpolate(raw, config, order=6, bads=["C3"])
+
+    config = load_config()
+    config["preprocess"]["bads"]["interpolate_method"] = "bogus"
+    with pytest.raises(ParamError):
+        run_interpolate(raw, config, order=6, bads=["C3"])
+
+    config = load_config()
+    config["preprocess"]["rereference"]["method"] = "mastoid"
+    with pytest.raises(ParamError):
+        run_rereference(raw, config, order=7)
+
+    config = load_config()
+    config["spectrum"]["fmin"] = 0.0
+    with pytest.raises(ParamError):
+        run_spectrum(eeglab_pipeline.data, config, order=12, meta=meta)
+
+    config = load_config()
+    config["erp"]["min_trials"] = 0
+    with pytest.raises(ParamError):
+        run_erp(eeglab_pipeline.data, config, order=13, meta=meta)
+
+    config = load_config()
+    config["erp"]["peak_search_window"] = [0.5, 0.2]
+    with pytest.raises(ParamError):
+        run_erp(eeglab_pipeline.data, config, order=13, meta=meta)
 
 
 @pytest.mark.slow

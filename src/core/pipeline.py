@@ -90,7 +90,7 @@ def run_pipeline(
         raw, frozen, order=4, reference_raw=original, figures_dir=figures_dir
     )
     records.append(bandpass_record)
-    raw, detect_record, bads = run_detect(raw, frozen, order=5)
+    raw, detect_record, bads = run_detect(raw, frozen, order=5, figures_dir=figures_dir)
     records.append(detect_record)
     raw, interpolate_record = run_interpolate(
         raw, frozen, order=6, bads=bads, figures_dir=figures_dir
@@ -98,18 +98,32 @@ def run_pipeline(
     records.append(interpolate_record)
     raw, reference_record = run_rereference(raw, frozen, order=7, figures_dir=figures_dir)
     records.append(reference_record)
-    raw, ica, fit_record = run_fit(raw, frozen, order=8)
+    raw, ica, fit_record = run_fit(raw, frozen, order=8, figures_dir=figures_dir)
     records.append(fit_record)
-    classification, classify_record = run_classify(raw, ica, frozen, order=9, meta=meta)
+    classification, classify_record = run_classify(
+        raw, ica, frozen, order=9, meta=meta, figures_dir=figures_dir
+    )
     records.append(classify_record)
     raw, apply_record = run_apply(
         raw, ica, classification, frozen, order=10, meta=meta, figures_dir=figures_dir
     )
     records.append(apply_record)
-    data, epoch_record = run_epoch(raw, frozen, order=11, meta=meta)
+    data, epoch_record = run_epoch(
+        raw, frozen, order=11, meta=meta, figures_dir=figures_dir
+    )
     records.append(epoch_record)
+    analysis_meta = {
+        **meta,
+        "baseline_context": {
+            "baseline_source": epoch_record.params.get("baseline_source"),
+            "baseline_applied_by_tool": bool(
+                epoch_record.params.get("baseline_applied_by_tool")
+            ),
+            "baseline_window": epoch_record.params.get("baseline"),
+        },
+    }
     analysis_records, analysis = _run_analysis(
-        data, frozen, meta, figures_dir, start_order=12, prior_records=records
+        data, frozen, analysis_meta, figures_dir, start_order=12, prior_records=records
     )
     records.extend(analysis_records)
 
@@ -128,7 +142,9 @@ def _run_analysis(
     spectrum_result, spectrum_record = run_spectrum(
         data, config, order=start_order, meta=meta, figures_dir=figures_dir
     )
-    erp_result, erp_record = run_erp(data, config, order=start_order + 1, meta=meta)
+    erp_result, erp_record = run_erp(
+        data, config, order=start_order + 1, meta=meta, figures_dir=figures_dir
+    )
     all_records = prior_records + [spectrum_record, erp_record]
     metrics_result, metrics_record = run_metrics(all_records, config, order=start_order + 2)
     return (
@@ -198,7 +214,13 @@ def _summarize_epoched(
             step_id="S02_healthcheck", order=2, name="数据体检", requirement="FR-02",
             params={"input_is_epoched": True}, status="degraded",
             reason="输入已是分段数据，体检按 epochs 口径输出，连续数据判据不适用。",
-            metrics_after={"raw_screen_ratio": summary["raw_screen_ratio"]},
+            metrics_after={
+                "M-HC-02": None,
+                "M-HC-03": None,
+                "M-HC-03_unavailable_reason": "已分段输入未计算",
+                "M-HC-04": summary["effective_duration_s"],
+                "raw_screen_ratio": summary["raw_screen_ratio"],
+            },
             duration_s=timer.elapsed, input_hash=fingerprint(epochs),
             output_hash=fingerprint(epochs), software=software_versions(),
         )

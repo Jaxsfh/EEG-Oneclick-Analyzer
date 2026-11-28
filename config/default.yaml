@@ -32,6 +32,7 @@ preprocess:
   bads:
     corr_threshold: 0.2   # 占位，未校准；z 阈值统一用 healthcheck.noisy_z_threshold（审查 01 M9）
     interpolate: true
+    interpolate_method: "spline"  # spline（球面样条）| MNE；默认 spline
     min_neighbors: 3      # 占位，未校准
     n_neighbors_for_metric: 4  # 占位，未校准（M-BAD-01 口径）
   rereference:
@@ -120,7 +121,7 @@ dl:
   ic_threshold: 0.8       # 占位，未校准
   # 只剔除伪迹类；brain 与 other 不剔除（other 语义不明，自动剔除会误删信号）
   reject_classes: ["muscle artifact", "eye blink", "heart beat", "line noise", "channel noise"]
-  iclabel_min_channels: 16   # 占位，未校准；低于此值退回规则法
+  iclabel_min_channels: 16   # 占位，未校准；低于此值退回规则法（含 8–15 通道）；preprocess.ica.min_channels=8 是 ICA 拟合门槛，含义不同
   rule_corr_threshold: 0.5   # 占位，未校准；规则法：成分与眼电参考相关绝对值阈值
   rule_kurtosis_threshold: 5.0  # 占位，未校准
   denoise:

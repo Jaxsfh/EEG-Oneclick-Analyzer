@@ -53,7 +53,8 @@ def _matrix_test_refs() -> list[tuple[int, str, list[str]]]:
         if len(cells) < 2:
             continue
         status = cells[-1]
-        if "已验证" not in status or "未实现" in status:
+        # 部分已验证行即使注明「阶段 4/5 未实现」也须校验测试名；仅整行未实现的计划行跳过
+        if "已验证" not in status or status.lstrip("*").startswith("未实现"):
             continue
         refs: list[str] = []
         for cell in cells:

@@ -29,8 +29,8 @@ METRIC_REGISTRY: dict[str, dict[str, str]] = {
     "M-EPO-02": {"name": "拒绝原因分布", "unit": "计数", "step": "S11_epoch"},
     "M-PSD-01": {"name": "1/f 拟合优度（中位数）", "unit": "无量纲", "step": "S12_spectrum"},
     "M-PSD-02": {"name": "alpha 窗内最大谱峰高度", "unit": "dB", "step": "S12_spectrum"},
-    "M-ERP-01": {"name": "奇偶 trial 分半信度", "unit": "无量纲", "step": "S13_erp"},
-    "M-ERP-02": {"name": "标准化测量误差 SME（平均波幅口径）", "unit": "µV", "step": "S13_erp"},
+    "M-ERP-01": {"name": "奇偶 trial 分半信度（跨条件均值）", "unit": "无量纲", "step": "S13_erp"},
+    "M-ERP-02": {"name": "标准化测量误差 SME（平均波幅口径，跨条件均值）", "unit": "µV", "step": "S13_erp"},
 }
 
 RATINGS = ("green", "yellow", "red", "info", "unavailable")
@@ -123,12 +123,16 @@ def run(
         table = build_table(records, config)
         counts = {rating: sum(1 for row in table if row["rating"] == rating) for rating in RATINGS}
         missing = [m for m in METRIC_REGISTRY if m not in {row["metric_id"] for row in table}]
+        uncalibrated = sum(
+            1 for row in table if row["thresholds"] and not row["calibrated"]
+        )
         result = {
             "table": table,
             "rating_counts": counts,
             "n_metrics": len(table),
             "coverage_complete": not missing,
             "missing_metrics": missing,
+            "uncalibrated_threshold_count": uncalibrated,
             "has_single_total_score": False,
         }
         aggregate = hashlib.sha256(
@@ -143,7 +147,11 @@ def run(
                 "每项均展示取值、阈值与可配置标记，不输出单一总分。"
                 if not missing else f"指标覆盖不全，缺失 {missing}。"
             ),
-            metrics_after={"rating_counts": counts, "coverage_complete": not missing},
+            metrics_after={
+                "rating_counts": counts,
+                "coverage_complete": not missing,
+                "uncalibrated_threshold_count": uncalibrated,
+            },
             duration_s=timer.elapsed,
             input_hash=aggregate, output_hash=aggregate, software=software_versions(),
         )

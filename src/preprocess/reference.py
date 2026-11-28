@@ -10,6 +10,7 @@ import mne
 from core.config import get
 from core.figures import save_comparison
 from core.step_record import StepRecord, Timer, fingerprint, software_versions
+from preprocess.filters import ParamError
 from reading.loader import eeg_names
 
 
@@ -24,8 +25,9 @@ def run_rereference(
         working = raw.copy()
         excluded = list(working.info["bads"])
         if method != "average":
-            raise ValueError(
-                f"不支持的重参考方式「{method}」。当前规范只定义 average（计划书 5.3）。"
+            raise ParamError(
+                f"不支持的重参考方式「{method}」。当前只支持 average（平均参考）。"
+                "请修改后重试。"
             )
         usable = [ch for ch in eeg_names(raw) if ch not in excluded]
         if not usable:

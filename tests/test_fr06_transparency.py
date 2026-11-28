@@ -28,13 +28,28 @@ def test_fr06_toggle_off_renders_nothing(ui_pipeline):
 
 
 def test_fr06_toggle_on_before_after_figures(ui_pipeline):
+    """审查 02 M9：S03–S13 中实际执行的步骤必须有非空图表。"""
     view = build_view(ui_pipeline, show_steps=True, show_log=False, mode="novice")
     assert len(view.step_sections) == 14
-    with_figures = [section for section in view.step_sections if section.figures]
-    assert with_figures
-    for section in view.step_sections:
-        if section.status in ("skipped", "disabled", "degraded") and not section.figures:
-            assert section.reason
+    core = {
+        "S03_notch", "S04_bandpass", "S05_bads_detect", "S06_bads_interpolate",
+        "S07_rereference", "S08_ica_fit", "S09_ica_classify", "S10_ica_apply",
+        "S11_epoch", "S12_spectrum", "S13_erp",
+    }
+    records = {record.step_id: record for record in ui_pipeline.records}
+    for step_id in core:
+        record = records[step_id]
+        if record.status in ("ok", "degraded"):
+            assert record.figures, step_id
+            for figure in record.figures:
+                assert Path(figure["path"]).exists(), figure
+                assert figure.get("caption"), figure
+    for step_id, token in (
+        ("S05_bads_detect", "坏道"), ("S08_ica_fit", "ICA"),
+        ("S09_ica_classify", "分类"), ("S11_epoch", "分段"), ("S13_erp", "ERP"),
+    ):
+        captions = " ".join(figure.get("caption", "") for figure in records[step_id].figures)
+        assert token in captions, (step_id, captions)
     assert view.log_rows == []
 
 
@@ -63,6 +78,115 @@ def test_fr06_expert_allows_param_edit(short_edf, default_config):
     assert result.config_snapshot["preprocess"]["bandpass"]["l_freq"] == 2.0
 
 
+EXPERT_OVERRIDES = {
+    "preprocess.notch.enabled": True,
+    "preprocess.notch.freqs": [60.0],
+    "preprocess.notch.width_hz": 1.5,
+    "preprocess.bandpass.l_freq": 1.5,
+    "preprocess.bandpass.h_freq": 35.0,
+    "preprocess.bads.corr_threshold": 0.3,
+    "healthcheck.noisy_z_threshold": 3.5,
+    "preprocess.bads.interpolate": True,
+    "preprocess.bads.interpolate_method": "spline",
+    "preprocess.bads.min_neighbors": 3,
+    "preprocess.bads.n_neighbors_for_metric": 5,
+    "preprocess.rereference.method": "average",
+    "preprocess.ica.enabled": True,
+    "preprocess.ica.n_components": 10,
+    "preprocess.ica.method": "infomax",
+    "preprocess.ica.max_iter": 300,
+    "preprocess.ica.fit_highpass_hz": 1.5,
+    "preprocess.ica.min_channels": 8,
+    "dl.ic_method": "iclabel",
+    "dl.ic_threshold": 0.75,
+    "dl.iclabel_min_channels": 16,
+    "dl.rule_corr_threshold": 0.55,
+    "dl.rule_kurtosis_threshold": 4.5,
+    "preprocess.epoch.enabled": True,
+    "preprocess.epoch.tmin": -0.1,
+    "preprocess.epoch.tmax": 0.7,
+    "preprocess.epoch.baseline": [-0.1, 0.0],
+    "preprocess.epoch.reject_peak_to_peak_uv": 200.0,
+    "spectrum.fmin": 2.0,
+    "spectrum.fmax": 35.0,
+    "spectrum.window_s": 3.0,
+    "spectrum.spectral_param.enabled": True,
+    "spectrum.spectral_param.peak_threshold": 2.5,
+    "spectrum.spectral_param.max_n_peaks": 5,
+    "spectrum.spectral_param.peak_width_limits": [1.0, 10.0],
+    "spectrum.spectral_param.alpha_peak_search": [8.0, 12.0],
+    "erp.baseline": [-0.1, 0.0],
+    "erp.peak_search_window": [0.05, 0.5],
+    "erp.min_trials": 20,
+}
+
+
+def test_fr06_expert_controls_cover_all_steps(short_edf, default_config):
+    """审查 02 M10：专家控件覆盖 S03–S13，且每个覆盖进入 StepRecord.params。"""
+    controls = build_param_controls(default_config, "expert")
+    keys = {control["key"] for control in controls}
+    assert keys == set(EXPERT_OVERRIDES)
+    groups = {control["group"] for control in controls}
+    assert groups == {
+        "S03 陷波", "S04 带通", "S05 坏道检测", "S06 插值",
+        "S07 重参考", "S08 ICA", "S09 分类", "S11 分段",
+        "S12 频谱", "S13 ERP",
+    }
+    config = apply_param_overrides(default_config, EXPERT_OVERRIDES)
+    result = run_pipeline(short_edf, config)
+    assert result.record("S03_notch").params["freqs"] == [60.0]
+    assert result.record("S03_notch").params["width_hz"] == 1.5
+    assert result.record("S04_bandpass").params["l_freq"] == 1.5
+    assert result.record("S04_bandpass").params["h_freq"] == 35.0
+    assert result.record("S05_bads_detect").params["corr_threshold"] == 0.3
+    assert result.record("S05_bads_detect").params["z_threshold"] == 3.5
+    assert result.record("S06_bads_interpolate").params["interpolate"] is True
+    assert result.record("S06_bads_interpolate").params["interpolate_method"] == "spline"
+    assert result.record("S06_bads_interpolate").params["min_neighbors"] == 3
+    assert result.record("S06_bads_interpolate").params["n_neighbors_for_metric"] == 5
+    assert result.record("S07_rereference").params["method"] == "average"
+    assert result.record("S08_ica_fit").params["n_components"] == 10
+    assert result.record("S08_ica_fit").params["max_iter"] == 300
+    assert result.record("S08_ica_fit").params["fit_highpass_hz"] == 1.5
+    assert result.record("S09_ica_classify").params["ic_threshold"] == 0.75
+    assert result.record("S09_ica_classify").params["rule_corr_threshold"] == 0.55
+    assert result.record("S09_ica_classify").params["rule_kurtosis_threshold"] == 4.5
+    assert result.record("S11_epoch").params["tmin"] == -0.1
+    assert result.record("S11_epoch").params["tmax"] == 0.7
+    assert result.record("S11_epoch").params["baseline"] == [-0.1, 0.0]
+    assert result.record("S11_epoch").params["reject_peak_to_peak_uv"] == 200.0
+    assert result.record("S12_spectrum").params["fmin"] == 2.0
+    assert result.record("S12_spectrum").params["fmax"] == 35.0
+    assert result.record("S12_spectrum").params["window_s"] == 3.0
+    assert result.record("S12_spectrum").params["peak_threshold"] == 2.5
+    assert result.record("S12_spectrum").params["max_n_peaks"] == 5
+    assert result.record("S13_erp").params["baseline"] == [-0.1, 0.0]
+    assert result.record("S13_erp").params["peak_search_window"] == [0.05, 0.5]
+    assert result.record("S13_erp").params["min_trials"] == 20
+
+
+def test_fr06_invalid_expert_param_shows_readable_error(short_edf):
+    """审查 02 M11：非法专家参数由 UI 以 st.error 展示中文提示，无 traceback。"""
+    app = AppTest.from_file(str(APP), default_timeout=240)
+    app.run()
+    app.file_uploader[0].upload(Path(short_edf).name, Path(short_edf).read_bytes())
+    app.run()
+    next(button for button in app.button if button.label == "一键分析").click()
+    app.run()
+    app.radio[0].set_value("专家")
+    app.run()
+    next(
+        control for control in app.number_input if control.label == "tmin (s)"
+    ).set_value(1.0)
+    app.run()
+    next(button for button in app.button if button.label == "应用参数并重跑").click()
+    app.run()
+    assert not app.exception
+    errors = [item.value for item in app.error]
+    assert errors
+    assert any("tmin" in text or "分段窗口" in text for text in errors)
+
+
 def test_fr06_streamlit_app_smoke():
     app = AppTest.from_file(str(APP), default_timeout=60)
     app.run()
@@ -73,18 +197,23 @@ def test_fr06_streamlit_app_smoke():
 
 
 def test_fr06_streamlit_end_to_end(short_edf):
-    """上传 → 一键分析 → 概览/评级/步骤/日志 端到端可跑（AppTest）。"""
-    app = AppTest.from_file(str(APP), default_timeout=180)
+    """审查 02 L2：上传→分析→解读→三类下载按钮端到端可跑（AppTest）。"""
+    app = AppTest.from_file(str(APP), default_timeout=240)
     app.run()
     app.file_uploader[0].upload(Path(short_edf).name, Path(short_edf).read_bytes())
     app.run()
-    app.button[0].click()
+    next(button for button in app.button if button.label == "一键分析").click()
     app.run()
     assert not app.exception
     subheaders = [item.value for item in app.subheader]
     assert "质量评级" in subheaders
     assert "每一步结果" in subheaders
     assert "执行步骤" in subheaders
+    assert "规则化解读" in subheaders
+    labels = {button.label for button in app.download_button}
+    assert {"下载 HTML 报告", "下载 PDF 报告", "下载复现包"} <= labels
+    assert app.progress and app.progress[-1].value == 100
+    assert app.status
 
 
 def test_fr06_streamlit_toggles_off_hide_sections(short_edf):
