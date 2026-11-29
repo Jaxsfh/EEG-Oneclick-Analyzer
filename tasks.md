@@ -127,11 +127,11 @@
 **状态：本会话验收完成（249 passed, 0 failed, 0 skipped）；按审查 02 复核要求，待独立会话复核通过后进入阶段 4。**
 **前置条件**：阶段 2 指标齐全；OI-07（开关作用域）、OI-11（PDF）、OI-12（容差）裁决；建议 OI-14 把 FR-11 基本校验提前到本阶段。
 
-- [x] FR-06 `src/ui/app.py`：Streamlit 界面、两开关、两档、S03–S13 每步图、专家全参数折叠区、进度/解读预览（10 项测试，含 AppTest 端到端与非法参数可读提示）
+- [x] FR-06 `src/ui/app.py`：Streamlit 界面、两开关、两档、S03–S13 每步图、专家全参数折叠区、进度/解读预览；2026-11-29 加入暮蓝背景/毛玻璃/KPI/18 项徽章/侧栏背景开关；移除独立 PNG 下载，改为父页面单例图片灯箱；时域对比步骤改为懒加载双滚动条 Canvas 交互波形（27 项测试，含 AppTest 端到端、灯箱、交互组件、增益/差值/去直流与不透明度合约）
 - [x] FR-09 `src/interpret/`：规则引擎 + **24 条已实现规则** + 2 条阶段 5 占位（R-DL-01/02，仅断言不输出）+ 禁用词扫描 + 拒绝优先 + 证据路径校验 + S15 审计记录（38 项测试）
 - [x] FR-09 逐规则单元测试（`tests/test_fr09_rules.py`，26 条各一 + 1 边界；其中 2 条占位规则仅验证不输出）
-- [x] FR-08 `src/export/report.py` + Jinja2 模板：8 章节、数值交叉校验、失败即报错（18 项测试；含 4 项原地篡改与已分段 M-HC-04 注记）
-- [x] FR-08 PDF 路径（OI-11 处置：xhtml2pdf 0.2.17 + SimHei，实测生成）
+- [x] FR-08 `src/export/report.py` + Jinja2 模板：8 章节、数值交叉校验、失败即报错（22 项测试；含 4 项原地篡改、已分段 M-HC-04 注记、PDF CJK 真字体嵌入与符号提取）
+- [x] FR-08 PDF 路径（OI-11 处置：xhtml2pdf 0.2.17；2026-11-29 改为多级 CJK 字体链 + TrueType 嵌入，修复中文方块与符号缺字）
 - [x] FR-10 `src/export/repro.py`：8 项内容（含 `fetch_input.py`）、来源 URL、隔离目录干净环境重跑、依赖版本校验、未调用 ICLabel 时 `dl_weights=not_used`（11 项测试，隔离目录 27 s 通过）
 - [x] NFR-02 端到端可用性（阶段 3 AppTest 旁证；阶段 4 正式验收 `test_nfr02_no_code_full_flow` 已通过）
 - [x] 两份示例报告（EDF 与 SET 各一份，`scripts/demo_stage3.py` → `outputs/demo/`，产物不入库）
@@ -140,7 +140,7 @@
 ## 阶段 4：联调、对照、一致性检查（FR-11, NFR-01~04）
 
 完成标准：验收清单全部通过。
-**状态：v1.0（阶段 0–4）已签字封版，可作为纯软件 EEG 一键分析工具交付使用；阶段 5（FR-12 并列对照 / FR-13 深度学习去噪）按可选规划暂缓。封版回归 299 passed, 0 failed, 0 skipped。**
+**状态：v1.0（阶段 0–4）已签字封版，可作为纯软件 EEG 一键分析工具交付使用；阶段 5（FR-12 并列对照 / FR-13 深度学习去噪）按可选规划暂缓。2026-11-29 封版后维护回归 310 passed, 0 failed, 0 skipped。**
 **前置条件**：OI-17（参考结果对照方案）裁决。
 
 - [x] FR-11 `src/reading/`：大小上限、损坏/空文件、非 ASCII 路径、格式不支持的可读提示；UI 损坏文件无 traceback（19 项测试；200 MB 仍为占位 OI-13；读取超时未实现）
@@ -202,3 +202,7 @@
 | 2026-11-28 | v1.16 | 通道索引越界修复：S12 使用可用 picks 统一名称/PSD/频段/1/f/拓扑/报告，记录 `excluded_bads`；前后对比按公共通道名对齐；新增 3 项回归；全量 299 passed（372.92 s），非慢速 295/4 deselected（298.99 s），NFR-01 14.96 s | 用户真实 BDF/BrainVision 触发 `index 63/62 out of bounds`；PSD 排除坏道后仍用全部 EEG 名称索引 | 阶段 4 任务与计数；**算法/250 µV/历史数值未变** |
 | 2026-11-28 | v1.17 | v1.0（阶段 0–4）签字封版收尾：状态改为已封版交付、阶段 5 暂缓；审查01/02/02复核/03 归档到 `docs/reviews/`；README 补 `streamlit run src/ui/app.py` 与 demo 路径说明 | 用户确认阶段 4 签字封版、阶段 5 暂缓；提交 v1.0.0 里程碑并保留工程审计证据 | README、tasks、traceability、`.gitignore`、`docs/reviews/`；**未修改 src/config/outputs 阈值与验证数值** |
 | 2026-11-28 | v1.18 | 交付版补充：审查留痕改为仅本地保留并移出 Git 追踪；新增同学安装/启动 `.bat` 与《同学试用指南》；生成 `dist/` 试用 zip（本地忽略）；PDF 字体路径改为读取系统 `WINDIR`；按用户全局身份重新落盘 v1.0.0 | 实验室同学需要一键安装/启动与干净试用包；审查证据不推送 GitHub | README、`.gitignore`、tasks、traceability、两个 `.bat`、试用指南、`src/export/report.py`（仅字体路径）、`dist/`；**未修改核心算法、config 阈值或历史验证数值** |
+| 2026-11-29 | v1.19 | PDF 中文乱码修复：多级 CJK 字体探测/临时字体路径修补/常规+粗体嵌入/`µ²≤≥−` 覆盖；FR-08 22 项。暮蓝雪山主题：背景图双资产（web 290 KB）、Base64 CSS、侧栏开关、毛玻璃容器、KPI 与 18 项徽章、解读色条、导出三列；FR-06 18 项。新增 `packages.txt` 声明 Linux `fonts-noto-cjk`（Noto Sans CJK，SIL OFL 1.1）。真实 SET/EDF 报告重生成；全量 301 passed（323.84 s），非慢速 297/4 deselected（269.59 s），NFR-01 13.41 s，数据校验 ALL OK | 用户反馈 PDF 中文乱码并提供背景图要求美化工作台/报告 | README、specs、tests、tasks、traceability、src/ui、src/export、config；**250 µV、算法与历史验证数值未变** |
+| 2026-11-29 | v1.20 | 图片预览重构：移除「高清原图预览与下载」及 PNG 按钮，父页面挂载单例灯箱（滚轮 0.5–8× 指针中心缩放、拖拽、双击重置、Esc/遮罩关闭）；交互波形：新增 `src/ui/interactive_eeg.py` 与按需 `capture_step_raws`，公共通道名对齐、60 桶/s min-max Int16 Base64、原生双滚动条 Canvas、5/10/20/30 s 时间窗、8/12/16/24 通道与增益；报告灯箱同步；FR-06 25 项测试；默认一键分析不额外序列化信号；全量 308 passed（317.57 s），非慢速 304/4 deselected（263.84 s），NFR-01 12.93 s | 用户要求重构图片预览和全通道交互波形，保持暮蓝主题、PDF 与性能边界 | `src/ui/`、`src/core/pipeline.py`、report 模板、tests/specs；**250 µV/算法/历史验证数值未变** |
+
+| 2026-11-29 | v1.21 | PDF 排版修复：固定表格列宽/换行/跨页重复表头、PSD 去重、web-only 隐藏、图片保存 pad_inches、静态波形逐通道去直流与稳健缩放；交互波形增加 5 模式、0.10–256× 增益、差值/双轨、统一刻度、泳道裁剪；背景 center bottom、18vh 留白与卡片/遮罩不透明度滑块；FR-06 27 项；全量 310 passed（316.10 s），非慢速 306/4 deselected（281.48 s），NFR-01 13.26 s，数据校验 ALL OK | 用户手动测试 PDF 表格/PSD/裁切、交互波形可读性和背景遮挡问题 | `src/export/`、`src/core/figures.py`、`src/ui/`、tests/specs、README；**250 µV/算法/历史验证数值未变** |

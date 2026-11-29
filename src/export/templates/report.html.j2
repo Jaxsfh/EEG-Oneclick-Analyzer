@@ -4,29 +4,44 @@
 <meta charset="utf-8">
 <title>EEG 一键分析报告</title>
 <style>
-  body { font-family: "Microsoft YaHei", "SimHei", sans-serif; color: #222; margin: 24px; line-height: 1.5; }
-  h1 { font-size: 22px; border-bottom: 2px solid #444; padding-bottom: 6px; }
-  h2 { font-size: 17px; margin-top: 26px; border-left: 4px solid #4a7ebb; padding-left: 8px; }
-  h3 { font-size: 14px; margin-top: 16px; }
-  table { border-collapse: collapse; width: 100%; margin: 8px 0 14px; font-size: 12px; }
-  th, td { border: 1px solid #bbb; padding: 4px 6px; vertical-align: top; }
-  th { background: #eef3f9; text-align: left; }
-  .muted { color: #666; }
-  .refusal { color: #a33; }
-  .badge { display: inline-block; padding: 0 6px; border-radius: 3px; background: #eef3f9; font-size: 11px; }
-  .figure { max-width: 100%; margin: 6px 0; border: 1px solid #ddd; cursor: zoom-in; }
+  @page { size: A4; margin: 15mm 13mm 17mm; }
+  body { font-family: "Segoe UI", "Microsoft YaHei", "Noto Sans CJK SC", "SimHei", sans-serif; color: #1f2937; background: #fff; margin: 26px; line-height: 1.5; font-size: 10pt; }
+  h1 { font-size: 22px; color: #0c1730; border-bottom: 3px solid #e8922d; padding-bottom: 7px; }
+  h2 { font-size: 17px; color: #13213c; margin-top: 24px; border-left: 4px solid #e8922d; background: #fff8ed; padding: 6px 9px; }
+  h3 { font-size: 14px; color: #253754; margin-top: 14px; }
+  h1, h2, h3 { page-break-after: avoid; break-after: avoid; }
+  table { border-collapse: collapse; width: 100%; table-layout: fixed; margin: 6px 0 12px; font-size: 8.8pt; page-break-inside: auto; }
+  table.dense { font-size: 8pt; }
+  th, td { border: 1px solid #c9d5e6; padding: 3px 4px; vertical-align: top; line-height: 1.35; word-wrap: break-word; overflow-wrap: anywhere; word-break: break-all; }
+  th { background: #eef3fb; color: #12213f; font-weight: bold; text-align: left; }
+  thead { display: table-header-group; }
+  tr { page-break-inside: avoid; break-inside: avoid; }
+  colgroup col { min-width: 0; }
+  .muted { color: #5b6475; }
+  .refusal { color: #9f2d2d; }
+  li.refusal { border-left: 3px solid #c2410c; padding-left: 8px; background: #fff7f4; }
+  .badge { display: inline-block; padding: 1px 6px; border-radius: 4px; background: #fff3df; color: #8a4b0f; border: 1px solid #f0c48a; font-size: 11px; font-weight: bold; }
+  .figure { max-width: 100%; margin: 6px 0; border: 1px solid #ccd8e8; border-radius: 4px; cursor: zoom-in; page-break-inside: avoid; }
   .table-scroll { max-width: 100%; overflow-x: auto; }
-  details { margin: 8px 0 14px; border: 1px solid #d6dee8; padding: 6px 8px; }
-  summary { cursor: pointer; font-weight: bold; color: #315d91; }
+  details { margin: 8px 0 14px; border: 1px solid #d8e1ee; border-left: 3px solid #e8922d; border-radius: 5px; padding: 7px 9px; background: #fcfdff; }
+  summary { cursor: pointer; font-weight: bold; color: #8a4b0f; }
   ul { margin: 6px 0 14px 20px; }
-  .evidence { color: #555; font-size: 11px; }
-  .lightbox { display: none; position: fixed; inset: 0; z-index: 9999; background: rgba(0,0,0,.92); align-items: center; justify-content: center; }
+  .evidence { color: #5b6475; font-size: 11px; }
+  .lightbox { display: none; position: fixed; inset: 0; z-index: 9999; background: rgba(4, 8, 18, .86); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); align-items: center; justify-content: center; }
   .lightbox.open { display: flex; }
-  .lightbox-stage { overflow: auto; max-width: 96vw; max-height: 86vh; }
-  #lightbox-img { display: block; max-width: none; max-height: 82vh; transform-origin: center center; }
-  .lightbox-toolbar { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); display: flex; gap: 6px; }
-  .lightbox-toolbar button { font: inherit; padding: 5px 10px; border: 1px solid #ccc; border-radius: 4px; background: #fff; cursor: pointer; }
-  @media print { .lightbox, .lightbox-toolbar { display: none !important; } .figure { cursor: default; } }
+  .lightbox-stage { position: absolute; inset: 0; overflow: hidden; user-select: none; -webkit-user-select: none; }
+  #lightbox-img { position: absolute; left: 50%; top: 50%; max-width: 92vw; max-height: 86vh; transform-origin: center center; cursor: grab; user-select: none; -webkit-user-select: none; border-radius: 6px; box-shadow: 0 26px 80px rgba(0,0,0,.55); will-change: transform; }
+  #lightbox-img.dragging { cursor: grabbing; }
+  .lightbox-toolbar { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 2; display: flex; align-items: center; gap: 10px; padding: 7px 10px; border: 1px solid rgba(180,205,255,.25); border-radius: 999px; background: rgba(11,18,36,.9); color: #f1f5f9; font-size: 12px; box-shadow: 0 12px 34px rgba(0,0,0,.3); }
+  .lightbox-toolbar .ratio { min-width: 54px; text-align: center; color: #f5a642; font-weight: bold; }
+  .lightbox-toolbar button { font: inherit; padding: 4px 9px; border: 1px solid rgba(180,205,255,.24); border-radius: 999px; background: rgba(28,43,78,.72); color: #f1f5f9; cursor: pointer; }
+  .lightbox-toolbar button:hover { border-color: #f5a642; color: #ffd9a0; }
+  .lightbox-hint { position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%); color: #cbd5e1; font-size: 11px; letter-spacing: .02em; background: rgba(11,18,36,.72); border: 1px solid rgba(180,205,255,.14); border-radius: 999px; padding: 5px 10px; white-space: nowrap; pointer-events: none; }
+  .web-only { }
+  @media print {
+    .web-only, .lightbox, .lightbox-toolbar, .lightbox-hint { display: none !important; }
+    .figure { cursor: default; }
+  }
 </style>
 </head>
 <body>
@@ -34,25 +49,34 @@
 
 <section>
   <h2>1. 概览</h2>
-  <table>
-    <tr><th style="width: 260px;">项目</th><th>值</th></tr>
+  <table class="overview-table">
+    <colgroup><col style="width:27%"><col style="width:73%"></colgroup>
+    <thead><tr><th style="width:27%">项目</th><th style="width:73%">值</th></tr></thead>
+    <tbody>
     {% for row in overview %}
     <tr><td>{{ row.label }}</td><td>{{ row.value }}</td></tr>
     {% endfor %}
+    </tbody>
   </table>
   <h3>体检摘要</h3>
-  <table>
-    <tr><th style="width: 260px;">项目</th><th>值</th></tr>
+  <table class="overview-table">
+    <colgroup><col style="width:27%"><col style="width:73%"></colgroup>
+    <thead><tr><th style="width:27%">项目</th><th style="width:73%">值</th></tr></thead>
+    <tbody>
     {% for row in health_summary %}
     <tr><td>{{ row.label }}</td><td>{{ row.value }}</td></tr>
     {% endfor %}
+    </tbody>
   </table>
   <h3>配置快照摘要</h3>
-  <table>
-    <tr><th style="width: 260px;">项目</th><th>值</th></tr>
+  <table class="overview-table">
+    <colgroup><col style="width:27%"><col style="width:73%"></colgroup>
+    <thead><tr><th style="width:27%">项目</th><th style="width:73%">值</th></tr></thead>
+    <tbody>
     {% for row in config_summary %}
     <tr><td>{{ row.label }}</td><td>{{ row.value }}</td></tr>
     {% endfor %}
+    </tbody>
   </table>
   {% if erp.available is sameas false %}
   <p class="muted">未执行 ERP 分析：{{ erp.note }}</p>
@@ -62,29 +86,40 @@
 <section>
   <h2>2. 质量评级</h2>
   <p class="muted">18 项指标逐项展示取值、阈值、评级与校准状态；不输出单一总分。</p>
-  <table>
-    <tr><th>编号</th><th>指标</th><th>取值</th><th>单位</th><th>阈值</th><th>评级</th><th>校准状态</th><th>说明</th></tr>
+  <table class="metrics-table dense">
+    <colgroup>
+      <col style="width:8%"><col style="width:18%"><col style="width:11%"><col style="width:7%">
+      <col style="width:17%"><col style="width:7%"><col style="width:13%"><col style="width:19%">
+    </colgroup>
+    <thead><tr><th style="width:8%">编号</th><th style="width:18%">指标</th><th style="width:11%">取值</th><th style="width:7%">单位</th><th style="width:17%">阈值</th><th style="width:7%">评级</th><th style="width:13%">校准状态</th><th style="width:19%">说明</th></tr></thead>
+    <tbody>
     {% for row in metrics %}
     <tr>
       <td>{{ row.metric_id }}</td><td>{{ row.name }}</td><td>{{ row.value }}</td><td>{{ row.unit }}</td>
       <td>{{ row.thresholds }}</td><td>{{ row.rating }}</td><td>{{ row.calibrated }}</td><td>{{ row.note }}</td>
     </tr>
     {% endfor %}
+    </tbody>
   </table>
 </section>
 
 <section>
   <h2>3. 预处理摘要</h2>
   <h3>坏道两个口径</h3>
-  <table>
-    <tr><th>口径</th><th>通道</th><th>比例</th><th>说明</th></tr>
+  <table class="bad-caliber-table">
+    <colgroup><col style="width:17%"><col style="width:23%"><col style="width:9%"><col style="width:51%"></colgroup>
+    <thead><tr><th style="width:17%">口径</th><th style="width:23%">通道</th><th style="width:9%">比例</th><th style="width:51%">说明</th></tr></thead>
+    <tbody>
     {% for row in bad_calibers %}
     <tr><td>{{ row.caliber }}</td><td>{{ row.channels }}</td><td>{{ row.ratio }}</td><td class="muted">{{ row.note }}</td></tr>
     {% endfor %}
+    </tbody>
   </table>
   <h3>步骤记录（S02–S11）</h3>
-  <table>
-    <tr><th>步骤</th><th>状态</th><th>参数</th><th>理由</th><th>前后指标</th></tr>
+  <table class="preprocess-table dense">
+    <colgroup><col style="width:15%"><col style="width:8%"><col style="width:35%"><col style="width:22%"><col style="width:20%"></colgroup>
+    <thead><tr><th style="width:15%">步骤</th><th style="width:8%">状态</th><th style="width:35%">参数</th><th style="width:22%">理由</th><th style="width:20%">前后指标</th></tr></thead>
+    <tbody>
     {% for row in preprocess %}
     <tr>
       <td>{{ row.step_id }} {{ row.name }}</td><td>{{ row.status }}</td>
@@ -97,8 +132,9 @@
       </td>
     </tr>
     {% endfor %}
+    </tbody>
   </table>
-  <p class="muted">图片可点击全屏放大；灯箱支持放大、缩小、还原、滚轮缩放与 Esc 关闭。</p>
+  <p class="muted web-only">图片可点击全屏放大；灯箱支持滚轮缩放、拖拽平移、双击重置与 Esc 关闭。</p>
   {% for row in preprocess %}
     {% for image in row.figures %}
       <div><span class="muted">{{ row.step_id }} 前后对比</span><br><img class="figure zoomable" src="data:image/png;base64,{{ image }}"></div>
@@ -109,11 +145,14 @@
 <section>
   <h2>4. 频谱</h2>
   <h3>频段定义与功率</h3>
-  <table>
-    <tr><th>频段</th><th>范围</th><th>平均绝对功率 (µV²)</th><th>平均相对功率</th></tr>
+  <table class="band-table">
+    <colgroup><col style="width:12%"><col style="width:14%"><col style="width:37%"><col style="width:37%"></colgroup>
+    <thead><tr><th style="width:12%">频段</th><th style="width:14%">范围</th><th style="width:37%">平均绝对功率 (µV²)</th><th style="width:37%">平均相对功率</th></tr></thead>
+    <tbody>
     {% for row in spectrum.band_rows %}
     <tr><td>{{ row.band }}</td><td>{{ row.range }}</td><td>{{ row.absolute }}</td><td>{{ row.relative }}</td></tr>
     {% endfor %}
+    </tbody>
   </table>
   {% if spectrum.truncation_note %}<p class="muted">{{ spectrum.truncation_note }}</p>{% endif %}
   {% if spectrum.excluded_note %}<p class="muted">{{ spectrum.excluded_note }}</p>{% endif %}
@@ -124,22 +163,28 @@
   <details>
     <summary>逐通道绝对功率（µV²）</summary>
     <div class="table-scroll">
-      <table>
-        <tr><th>通道</th>{% for band in spectrum.band_names %}<th>{{ band }} (µV²)</th>{% endfor %}</tr>
+      <table class="channel-table dense">
+        <colgroup><col style="width:14%">{% for band in spectrum.band_names %}<col style="width:17.2%">{% endfor %}</colgroup>
+        <thead><tr><th style="width:14%">通道</th>{% for band in spectrum.band_names %}<th style="width:17.2%">{{ band }} (µV²)</th>{% endfor %}</tr></thead>
+        <tbody>
         {% for row in spectrum.channel_absolute_rows %}
         <tr><td>{{ row.channel }}</td>{% for band in spectrum.band_names %}<td>{{ row[band] }}</td>{% endfor %}</tr>
         {% endfor %}
+        </tbody>
       </table>
     </div>
   </details>
   <details>
     <summary>逐通道相对功率（%）</summary>
     <div class="table-scroll">
-      <table>
-        <tr><th>通道</th>{% for band in spectrum.band_names %}<th>{{ band }} (%)</th>{% endfor %}</tr>
+      <table class="channel-table dense">
+        <colgroup><col style="width:14%">{% for band in spectrum.band_names %}<col style="width:17.2%">{% endfor %}</colgroup>
+        <thead><tr><th style="width:14%">通道</th>{% for band in spectrum.band_names %}<th style="width:17.2%">{{ band }} (%)</th>{% endfor %}</tr></thead>
+        <tbody>
         {% for row in spectrum.channel_relative_rows %}
         <tr><td>{{ row.channel }}</td>{% for band in spectrum.band_names %}<td>{{ row[band] }}</td>{% endfor %}</tr>
         {% endfor %}
+        </tbody>
       </table>
     </div>
   </details>
@@ -147,11 +192,14 @@
   <details open>
     <summary>全部通道 1/f 拟合明细</summary>
     <div class="table-scroll">
-      <table>
-        <tr><th>通道</th><th>可用</th><th>offset</th><th>exponent</th><th>R²</th><th>error</th><th>峰数</th><th>不可用原因</th></tr>
+      <table class="fit-table dense">
+        <colgroup><col style="width:11%"><col style="width:7%"><col style="width:10%"><col style="width:10%"><col style="width:10%"><col style="width:10%"><col style="width:7%"><col style="width:35%"></colgroup>
+        <thead><tr><th style="width:11%">通道</th><th style="width:7%">可用</th><th style="width:10%">offset</th><th style="width:10%">exponent</th><th style="width:10%">R²</th><th style="width:10%">error</th><th style="width:7%">峰数</th><th style="width:35%">不可用原因</th></tr></thead>
+        <tbody>
         {% for row in spectrum.fit_rows %}
         <tr><td>{{ row.channel }}</td><td>{{ "是" if row.available else "否" }}</td><td>{{ row.offset }}</td><td>{{ row.exponent }}</td><td>{{ row.r_squared }}</td><td>{{ row.error }}</td><td>{{ row.n_peaks }}</td><td>{{ row.reason }}</td></tr>
         {% endfor %}
+        </tbody>
       </table>
     </div>
   </details>
@@ -163,8 +211,10 @@
   {% if erp.available %}
     <p class="muted">事件语义：{{ erp.event_note }}</p>
     {% if erp.image %}<img class="figure zoomable" src="data:image/png;base64,{{ erp.image }}">{% endif %}
-    <table>
-      <tr><th>条件</th><th>trial 数</th><th>分半信度</th><th>SME (µV)</th><th>最强峰（通道 / 幅度 µV / 潜伏期 ms）</th><th>解读状态</th></tr>
+    <table class="erp-table">
+      <colgroup><col style="width:12%"><col style="width:9%"><col style="width:10%"><col style="width:10%"><col style="width:38%"><col style="width:21%"></colgroup>
+      <thead><tr><th style="width:12%">条件</th><th style="width:9%">trial 数</th><th style="width:10%">分半信度</th><th style="width:10%">SME (µV)</th><th style="width:38%">最强峰（通道 / 幅度 µV / 潜伏期 ms）</th><th style="width:21%">解读状态</th></tr></thead>
+      <tbody>
       {% for row in erp.conditions %}
       <tr>
         <td>{{ row.condition }}</td><td>{{ row.n_trials }}</td><td>{{ row.reliability }}</td><td>{{ row.sme }}</td>
@@ -177,26 +227,33 @@
         <td class="refusal">{{ row.warning }}</td>
       </tr>
       {% endfor %}
+      </tbody>
     </table>
     {% if erp.semantics_conditions %}
     <details>
       <summary>逐条件事件语义</summary>
-      <table>
-        <tr><th>条件</th><th>事件语义</th></tr>
+      <table class="semantics-table">
+        <colgroup><col style="width:28%"><col style="width:72%"></colgroup>
+        <thead><tr><th style="width:28%">条件</th><th style="width:72%">事件语义</th></tr></thead>
+        <tbody>
         {% for row in erp.semantics_conditions %}
         <tr><td>{{ row.condition }}</td><td>{{ row.meaning }}</td></tr>
         {% endfor %}
+        </tbody>
       </table>
     </details>
     {% endif %}
     <details>
       <summary>全部峰值明细（全部条件、全部通道）</summary>
       <div class="table-scroll">
-        <table>
-          <tr><th>条件</th><th>通道</th><th>幅度 (µV)</th><th>潜伏期 (ms)</th><th>极性</th></tr>
+        <table class="peaks-table dense">
+          <colgroup><col style="width:15%"><col style="width:18%"><col style="width:18%"><col style="width:18%"><col style="width:31%"></colgroup>
+          <thead><tr><th style="width:15%">条件</th><th style="width:18%">通道</th><th style="width:18%">幅度 (µV)</th><th style="width:18%">潜伏期 (ms)</th><th style="width:31%">极性</th></tr></thead>
+          <tbody>
           {% for row in erp.all_peaks %}
           <tr><td>{{ row.condition }}</td><td>{{ row.channel }}</td><td>{{ row.amplitude }}</td><td>{{ row.latency }}</td><td>{{ row.polarity }}</td></tr>
           {% endfor %}
+          </tbody>
         </table>
       </div>
     </details>
@@ -221,11 +278,14 @@
 
 <section>
   <h2>7. 方法描述</h2>
-  <table>
-    <tr><th style="width: 160px;">项目</th><th>设置</th></tr>
+  <table class="methods-table">
+    <colgroup><col style="width:20%"><col style="width:80%"></colgroup>
+    <thead><tr><th style="width:20%">项目</th><th style="width:80%">设置</th></tr></thead>
+    <tbody>
     {% for row in methods %}
     <tr><td>{{ row.label }}</td><td>{{ row.value }}</td></tr>
     {% endfor %}
+    </tbody>
   </table>
 </section>
 
@@ -241,11 +301,14 @@
   </ul>
   {% if benchmark.available %}
   <h3>工具基准验证摘要</h3>
-  <table>
-    <tr><th>编号</th><th>指标</th><th>实测值</th><th>目标</th><th>结果</th></tr>
+  <table class="benchmark-table">
+    <colgroup><col style="width:10%"><col style="width:24%"><col style="width:22%"><col style="width:18%"><col style="width:26%"></colgroup>
+    <thead><tr><th style="width:10%">编号</th><th style="width:24%">指标</th><th style="width:22%">实测值</th><th style="width:18%">目标</th><th style="width:26%">结果</th></tr></thead>
+    <tbody>
     {% for row in benchmark.rows %}
     <tr><td>{{ row.id }}</td><td>{{ row.name }}</td><td>{{ row.value }}</td><td>{{ row.target }}</td><td>{{ row.status }}</td></tr>
     {% endfor %}
+    </tbody>
   </table>
   <p class="muted">{{ benchmark.source_note }}</p>
   {% else %}
@@ -253,65 +316,131 @@
   {% endif %}
 </section>
 
-<div id="lightbox" class="lightbox" aria-hidden="true">
-  <div class="lightbox-toolbar">
+<div id="lightbox" class="lightbox web-only" aria-hidden="true">
+  <div class="lightbox-toolbar" role="toolbar" aria-label="图片预览控制">
+    <span class="ratio" id="lightbox-ratio">100%</span>
     <button type="button" data-action="zoom-in">放大</button>
     <button type="button" data-action="zoom-out">缩小</button>
-    <button type="button" data-action="reset">还原</button>
+    <button type="button" data-action="reset">重置</button>
     <button type="button" data-action="close">关闭</button>
   </div>
   <div class="lightbox-stage">
-    <img id="lightbox-img" alt="报告图片放大预览">
+    <img id="lightbox-img" alt="报告图片放大预览" draggable="false">
   </div>
+  <div class="lightbox-hint">滚轮缩放 · 拖拽平移 · 双击重置 · Esc 关闭</div>
 </div>
 <script>
 (function () {
   var overlay = document.getElementById("lightbox");
   var image = document.getElementById("lightbox-img");
+  var ratio = document.getElementById("lightbox-ratio");
+  var stage = overlay.querySelector(".lightbox-stage");
   var scale = 1;
+  var tx = 0;
+  var ty = 0;
+  var dragging = false;
+  var startX = 0;
+  var startY = 0;
+  var startTx = 0;
+  var startTy = 0;
+  var previousOverflow = "";
+  function clamp(value, low, high) {
+    return Math.max(low, Math.min(high, value));
+  }
   function apply() {
-    image.style.transform = "scale(" + scale + ")";
+    image.style.transform = "translate(-50%, -50%) translate(" + tx + "px, " + ty + "px) scale(" + scale + ")";
+    ratio.textContent = Math.round(scale * 100) + "%";
+  }
+  function reset() {
+    scale = 1;
+    tx = 0;
+    ty = 0;
+    apply();
   }
   function close() {
     overlay.classList.remove("open");
     overlay.setAttribute("aria-hidden", "true");
+    document.body.style.overflow = previousOverflow;
     image.removeAttribute("src");
+    dragging = false;
+    image.classList.remove("dragging");
   }
   function open(source, alt) {
     image.src = source;
     image.alt = alt || "报告图片放大预览";
-    scale = 1;
-    apply();
+    reset();
     overlay.classList.add("open");
     overlay.setAttribute("aria-hidden", "false");
+    previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+  }
+  function zoomAt(clientX, clientY, factor) {
+    var next = clamp(scale * factor, 0.5, 8);
+    var rect = overlay.getBoundingClientRect();
+    var cx = clientX - (rect.left + rect.width / 2);
+    var cy = clientY - (rect.top + rect.height / 2);
+    tx = cx - (cx - tx) * (next / scale);
+    ty = cy - (cy - ty) * (next / scale);
+    scale = next;
+    apply();
   }
   document.querySelectorAll("img.zoomable").forEach(function (item) {
     item.addEventListener("click", function () {
       open(item.currentSrc || item.src, item.alt);
     });
+    item.addEventListener("dragstart", function (event) { event.preventDefault(); });
   });
   overlay.addEventListener("click", function (event) {
-    if (event.target === overlay || event.target.classList.contains("lightbox-stage")) {
-      close();
-    }
+    if (event.target === overlay || event.target === stage) close();
   });
   overlay.querySelectorAll("button[data-action]").forEach(function (button) {
     button.addEventListener("click", function () {
       var action = button.getAttribute("data-action");
-      if (action === "zoom-in") { scale = Math.min(8, scale * 1.25); apply(); }
-      if (action === "zoom-out") { scale = Math.max(0.25, scale / 1.25); apply(); }
-      if (action === "reset") { scale = 1; apply(); }
-      if (action === "close") { close(); }
+      var rect = overlay.getBoundingClientRect();
+      if (action === "zoom-in") zoomAt(rect.left + rect.width / 2, rect.top + rect.height / 2, 1.25);
+      if (action === "zoom-out") zoomAt(rect.left + rect.width / 2, rect.top + rect.height / 2, 0.8);
+      if (action === "reset") reset();
+      if (action === "close") close();
     });
   });
-  overlay.addEventListener("wheel", function (event) {
-    if (!overlay.classList.contains("open")) { return; }
+  image.addEventListener("dblclick", function (event) {
     event.preventDefault();
-    scale = Math.max(0.25, Math.min(8, scale * (event.deltaY < 0 ? 1.1 : 0.9)));
+    event.stopPropagation();
+    reset();
+  });
+  image.addEventListener("pointerdown", function (event) {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    dragging = true;
+    startX = event.clientX;
+    startY = event.clientY;
+    startTx = tx;
+    startTy = ty;
+    image.classList.add("dragging");
+    if (image.setPointerCapture) image.setPointerCapture(event.pointerId);
+  });
+  document.addEventListener("pointermove", function (event) {
+    if (!dragging) return;
+    event.preventDefault();
+    tx = startTx + event.clientX - startX;
+    ty = startTy + event.clientY - startY;
     apply();
   }, { passive: false });
+  function endDrag() {
+    dragging = false;
+    image.classList.remove("dragging");
+  }
+  document.addEventListener("pointerup", endDrag);
+  document.addEventListener("pointercancel", endDrag);
+  overlay.addEventListener("wheel", function (event) {
+    if (!overlay.classList.contains("open")) return;
+    event.preventDefault();
+    event.stopPropagation();
+    zoomAt(event.clientX, event.clientY, event.deltaY < 0 ? 1.12 : 0.89);
+  }, { passive: false });
   document.addEventListener("keydown", function (event) {
-    if (event.key === "Escape") { close(); }
+    if (event.key === "Escape" && overlay.classList.contains("open")) close();
   });
 })();
 </script>

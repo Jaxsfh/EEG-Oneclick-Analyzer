@@ -226,3 +226,52 @@ def _summarize_epoched(
         )
     record.duration_s = timer.elapsed
     return summary, record
+
+def capture_step_raws(
+    path: str | Path,
+    config: dict[str, Any],
+    step_id: str,
+) -> tuple[mne.io.BaseRaw, mne.io.BaseRaw] | None:
+    """按需重建某个时域对比步骤的 before/after Raw；不进入默认流水线。
+
+    仅供界面在用户主动启动交互绘图时调用。所有步骤使用原函数，不改变算法；
+    不生成图表、不运行 S12–S14，返回值只用于临时构建压缩交互数据。
+    """
+    if step_id not in {
+        "S03_notch", "S04_bandpass", "S06_bads_interpolate",
+        "S07_rereference", "S10_ica_apply",
+    }:
+        return None
+    frozen = snapshot(config)
+    raw, meta, _ = load(path, frozen, order=1)
+    if not isinstance(raw, mne.io.BaseRaw):
+        return None
+
+    before = raw
+    raw, _ = run_notch(raw, frozen, order=3)
+    if step_id == "S03_notch":
+        return before, raw
+
+    before = raw
+    raw, _ = run_bandpass(raw, frozen, order=4, reference_raw=before)
+    if step_id == "S04_bandpass":
+        return before, raw
+
+    raw, _, bads = run_detect(raw, frozen, order=5)
+    before = raw
+    raw, _ = run_interpolate(raw, frozen, order=6, bads=bads)
+    if step_id == "S06_bads_interpolate":
+        return before, raw
+
+    before = raw
+    raw, _ = run_rereference(raw, frozen, order=7)
+    if step_id == "S07_rereference":
+        return before, raw
+
+    before = raw
+    raw, ica, _ = run_fit(raw, frozen, order=8)
+    classification, _ = run_classify(raw, ica, frozen, order=9, meta=meta)
+    raw, _ = run_apply(raw, ica, classification, frozen, order=10, meta=meta)
+    if step_id == "S10_ica_apply":
+        return before, raw
+    return None

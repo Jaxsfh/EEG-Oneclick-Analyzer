@@ -12,6 +12,12 @@ from core.config import load_config
 from core.figures import comparison_display, select_channel_indices
 from core.pipeline import run_pipeline
 from reading.loader import InputError
+from ui.theme import (
+    BACKGROUND_PATH,
+    BACKGROUND_SOURCE_PATH,
+    background_data_uri,
+    build_theme_css,
+)
 from ui.view import (
     apply_param_overrides,
     build_param_controls,
@@ -349,12 +355,11 @@ def test_fr06_streamlit_full_data_tables_render(short_edf):
     )
     assert any("规则编号" in list(frame.columns) for frame in frames)
     assert any("局限性说明" in list(frame.columns) for frame in frames)
-    assert len([
-        button for button in app.download_button
-        if button.label == "下载高清 PNG"
-    ]) >= 10
+    assert not any(
+        button.label == "下载高清 PNG" for button in app.download_button
+    )
     assert any(
-        checkbox.label == "启用交互绘图"
+        checkbox.label == "启动交互绘图"
         for checkbox in app.checkbox
     )
     next(toggle for toggle in app.toggle if toggle.label == "展开全部表格行").set_value(True)
@@ -363,12 +368,11 @@ def test_fr06_streamlit_full_data_tables_render(short_edf):
     assert len(app.dataframe) >= 40
     next(
         checkbox for checkbox in app.checkbox
-        if checkbox.label == "启用交互绘图"
+        if checkbox.label == "启动交互绘图"
     ).set_value(True)
     app.run()
     assert not app.exception
-    assert any(number.label == "起点 (s)" for number in app.number_input)
-    assert any(number.label == "时长 (s)" for number in app.number_input)
+    assert any("公共 EEG 通道" in item.value for item in app.caption)
 
 
 def test_fr06_streamlit_toggles_off_hide_sections(short_edf):
@@ -386,3 +390,40 @@ def test_fr06_streamlit_toggles_off_hide_sections(short_edf):
     assert "质量评级" in subheaders
     assert "每一步结果" not in subheaders
     assert "执行步骤" not in subheaders
+
+
+def test_fr06_background_theme_assets_and_css():
+    """用户提供的背景图随 src 携带；CSS 使用本地 Data URI 并可回退渐变。"""
+    assert BACKGROUND_SOURCE_PATH.is_file()
+    assert BACKGROUND_PATH.is_file()
+    assert BACKGROUND_PATH.stat().st_size < 1_500_000
+    uri = background_data_uri()
+    assert uri and uri.startswith("data:image/jpeg;base64,")
+    css = build_theme_css(uri)
+    assert "background-attachment: fixed" in css
+    assert "backdrop-filter: blur" in css
+    assert "data:image/jpeg;base64," in css
+    assert "https://" not in css.lower()
+    assert "--card-bg-alpha: 0.62" in css
+    assert "--bg-scrim-alpha: 0.18" in css
+    assert "background-position: center, center bottom" in css
+    custom = build_theme_css(uri, card_alpha=0.15, scrim_alpha=0.0)
+    assert "--card-bg-alpha: 0.15" in custom
+    assert "--bg-scrim-alpha: 0.00" in custom
+    fallback = build_theme_css(None)
+    assert "data:image" not in fallback
+    assert "linear-gradient" in fallback
+
+def test_fr06_opacity_sliders_render_and_apply():
+    app = AppTest.from_file(str(APP), default_timeout=60)
+    app.run()
+    assert not app.exception
+    labels = {item.label: item.value for item in app.slider}
+    assert labels["卡片不透明度"] == 0.62
+    assert labels["背景遮罩暗度"] == 0.18
+    next(item for item in app.slider if item.label == "卡片不透明度").set_value(0.4)
+    next(item for item in app.slider if item.label == "背景遮罩暗度").set_value(0.0)
+    app.run()
+    assert not app.exception
+    assert next(item for item in app.slider if item.label == "卡片不透明度").value == 0.4
+    assert next(item for item in app.slider if item.label == "背景遮罩暗度").value == 0.0

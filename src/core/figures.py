@@ -14,11 +14,14 @@ import numpy as np  # noqa: E402
 
 from reading.loader import eeg_data, eeg_names  # noqa: E402
 
-plt.rcParams["font.sans-serif"] = ["SimHei", "Microsoft YaHei", "DejaVu Sans"]
+plt.rcParams["font.sans-serif"] = [
+    "Microsoft YaHei", "Noto Sans CJK SC", "SimHei", "DejaVu Sans"
+]
 plt.rcParams["axes.unicode_minus"] = False
 
 MAX_POINTS = 2000
 FIGURE_DPI = 200
+FIGURE_PAD_INCHES = 0.18
 
 
 def _downsample(data: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -64,7 +67,7 @@ def save_figure(
     directory = Path(out_dir)
     directory.mkdir(parents=True, exist_ok=True)
     path = directory / filename
-    figure.savefig(path, dpi=FIGURE_DPI, bbox_inches="tight")
+    figure.savefig(path, dpi=FIGURE_DPI, bbox_inches="tight", pad_inches=FIGURE_PAD_INCHES)
     plt.close(figure)
     return [{"kind": kind, "path": str(path), "caption": caption}]
 
@@ -114,24 +117,32 @@ def save_comparison(
     step = max(1, window_indices.size // MAX_POINTS)
     window_indices = window_indices[::step]
 
-    figure, axes = plt.subplots(2, 1, figsize=(11, 6), constrained_layout=True)
+    figure, axes = plt.subplots(2, 1, figsize=(11, 6))
     offsets = np.arange(len(selected), dtype=float) * 2.0
-    scale = max(float(np.abs(data_b).max()), 1e-12)
+    # 仅用于可视化：逐通道去直流，并以 98% 分位稳健归一化，避免未高通数据压成直线。
+    window_b = data_b[:, window_indices]
+    window_a = data_a[:, window_indices]
+    centered_b = window_b - np.median(window_b, axis=1, keepdims=True)
+    centered_a = window_a - np.median(window_a, axis=1, keepdims=True)
+    combined = np.concatenate([centered_b, centered_a], axis=1)
+    robust_scale = np.percentile(np.abs(combined), 98, axis=1)
+    robust_scale = np.where(robust_scale > 0, robust_scale, 1e-12)
     for row in range(len(selected)):
         before_label = "处理前" if row == 0 else None
         after_label = "处理后" if row == 0 else None
         axes[0].plot(
-            times[window_indices], data_b[row, window_indices] / scale + offsets[row],
+            times[window_indices], centered_b[row] / robust_scale[row] + offsets[row],
             linewidth=0.5, color="#4a7ebb", label=before_label,
         )
         axes[0].plot(
-            times[window_indices], data_a[row, window_indices] / scale + offsets[row],
+            times[window_indices], centered_a[row] / robust_scale[row] + offsets[row],
             linewidth=0.5, color="#e67e22", alpha=0.7, label=after_label,
         )
     axes[0].set_yticks(offsets)
     axes[0].set_yticklabels(selected_names, fontsize=7)
     axes[0].set_title(
-        comparison_display(step_id, len(common), len(selected), start_s, end_s),
+        comparison_display(step_id, len(common), len(selected), start_s, end_s)
+        + "；已逐通道去直流居中显示",
         fontsize=9,
     )
     axes[0].set_xlabel("time (s)")
@@ -176,7 +187,10 @@ def save_comparison(
         )
         axes[1].set_title("PSD 不可用")
     axes[1].set_xlabel("frequency (Hz)")
-    figure.suptitle(caption, fontsize=10)
-    figure.savefig(path, dpi=FIGURE_DPI, bbox_inches="tight")
+    figure.subplots_adjust(left=0.08, right=0.98, top=0.88, bottom=0.08, hspace=0.34)
+    figure.suptitle(caption, fontsize=10, y=0.995)
+    figure.savefig(
+        path, dpi=FIGURE_DPI, bbox_inches="tight", pad_inches=FIGURE_PAD_INCHES
+    )
     plt.close(figure)
     return [{"kind": "comparison", "path": str(path), "caption": caption}]

@@ -6,17 +6,17 @@
 
 from __future__ import annotations
 
-import math
+import html
 import tempfile
 from pathlib import Path
 from typing import Any
 
-import numpy as np
 import streamlit as st
+import streamlit.components.v1 as components
 
 from core.config import load_config
 from core.figures import select_channel_indices
-from core.pipeline import run_pipeline
+from core.pipeline import capture_step_raws, run_pipeline
 from export.report import (
     ReportError,
     build_report,
@@ -29,7 +29,10 @@ from export.report import (
 from export.repro import build_bundle
 from interpret.engine import interpret
 from preprocess.filters import ParamError
-from reading.loader import InputError, eeg_data, eeg_names
+from reading.loader import InputError
+from ui.interactive_eeg import build_payload, component_html
+from ui.lightbox import LIGHTBOX_HTML
+from ui.theme import BACKGROUND_PATH, background_data_uri, build_theme_css
 from ui.view import (
     UPLOAD_TYPES,
     apply_param_overrides,
@@ -55,6 +58,127 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
+
+
+@st.cache_data(show_spinner=False)
+def _background_uri(path: str) -> str | None:
+    return background_data_uri(path)
+
+
+def _render_sidebar() -> tuple[bool, float, float]:
+    with st.sidebar:
+        st.markdown(
+            """
+            <div class="eeg-brand">
+              <div class="eeg-brand-mark">EEG</div>
+              <h2>一键分析助手</h2>
+              <p>本地离线脑电工作台<br>S01–S17 全链路可追溯</p>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+        st.markdown("**界面外观**")
+        show_background = st.checkbox(
+            "显示背景图",
+            value=True,
+            key="show_background",
+            help="关闭后使用暮蓝渐变纯净背景；背景图不会写入报告。",
+        )
+        card_alpha = st.slider(
+            "卡片不透明度",
+            min_value=0.15,
+            max_value=0.98,
+            value=0.62,
+            step=0.05,
+            key="card_bg_alpha",
+            help="默认 0.62；同时驱动主内容、上传卡、标签页和数据的玻璃表面。",
+        )
+        scrim_alpha = st.slider(
+            "背景遮罩暗度",
+            min_value=0.00,
+            max_value=0.85,
+            value=0.18,
+            step=0.05,
+            key="bg_scrim_alpha",
+            help="0.00 时背景原图完全清晰；提高后背景更暗、数据更聚焦。",
+        )
+        st.caption("滑块即时生效；背景只影响工作台，不影响分析、报告与复现包。")
+        st.markdown(
+            """
+            <div class="eeg-side-card">
+              <strong>输入</strong><br>
+              EDF · BDF · SET · BrainVision<br>
+              FIF · GDF · CNT
+            </div>
+            <div class="eeg-side-card">
+              <strong>范围</strong><br>
+              预处理 · 频谱 · ERP · 质量指标<br>
+              <span class="accent">不用于临床判断</span>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+        st.caption("v1.0.0 · 本地临时目录处理")
+    return bool(show_background), float(card_alpha), float(scrim_alpha)
+
+
+_RATING_CLASS = {
+    "绿": "green",
+    "黄": "yellow",
+    "红": "red",
+    "信息项": "info",
+    "不可用": "unavailable",
+}
+
+
+def _quality_summary_html(rows: list[dict[str, str]]) -> str:
+    badges = []
+    for row in rows:
+        rating = row.get("评级", "")
+        css_class = _RATING_CLASS.get(rating, "unavailable")
+        title = (
+            f"{row.get('指标', '')} {row.get('名称', '')}："
+            f"{row.get('取值', '')} {row.get('单位', '')}（{rating}）"
+        )
+        badges.append(
+            f'<span class="eeg-quality-badge {css_class}" '
+            f'title="{html.escape(title, quote=True)}">'
+            f'<span class="q-id">{html.escape(row.get("指标", ""))}</span>'
+            f"{html.escape(rating)}</span>"
+        )
+    legend = (
+        '<div class="eeg-quality-legend">'
+        '<span class="green">绿</span><span class="yellow">黄</span>'
+        '<span class="red">红</span><span class="info">信息项</span>'
+        '<span class="unavailable">不可用</span>'
+        "</div>"
+    )
+    return f'<div class="eeg-quality-strip">{"".join(badges)}</div>{legend}'
+
+
+def _interpretation_cards_html(items: list[Any], kind: str) -> str:
+    rows = interpretation_rows(items)
+    parts = []
+    for item, row in zip(items, rows):
+        if kind == "limitation" and not item.rule_id.startswith("R-LIM-"):
+            continue
+        if kind == "refusal" and not item.is_refusal:
+            continue
+        if kind == "descriptive" and (
+            item.is_refusal or item.rule_id.startswith("R-LIM-")
+        ):
+            continue
+        evidence = (
+            f'<div class="evidence">证据：{html.escape(str(row.get("证据", "")))}</div>'
+            if row.get("证据") else ""
+        )
+        parts.append(
+            f'<div class="eeg-interpret-card {kind}">'
+            f'<div class="rule">{html.escape(item.rule_id)}</div>'
+            f'<div class="copy">{html.escape(str(row.get("文本", "")))}</div>'
+            f"{evidence}</div>"
+        )
+    return "".join(parts)
 
 
 def _workdir() -> Path:
@@ -173,116 +297,55 @@ def _show_table(rows: list[dict], key: str, expand: bool) -> None:
     )
 
 
-def _render_figure(figure: dict, key: str) -> None:
+def _render_figure(figure: dict) -> None:
     path = Path(str(figure.get("path", "")))
     caption = figure.get("caption", "")
     if not path.is_file():
         st.caption(f"图片不可用：{caption}")
         return
     st.image(str(path), caption=caption, width="stretch")
-    with st.expander("高清原图预览与下载"):
-        st.image(str(path), caption=caption, width="stretch")
-        st.download_button(
-            "下载高清 PNG",
-            data=path.read_bytes(),
-            file_name=f"{path.stem}.png",
-            mime="image/png",
-            key=f"download_{key}",
-            width="stretch",
-        )
 
 
-def _interactive_trace_figure(
-    raw, step_id: str, start: float, duration: float,
-    page: int, all_channels: bool,
-):
-    import matplotlib.pyplot as plt
-
-    names = eeg_names(raw)
-    data = eeg_data(raw)
-    if not names or data.size == 0:
-        return None
-    total = float(raw.times[-1] - raw.times[0]) if len(raw.times) else 0.0
-    start = max(0.0, min(float(start), total))
-    end = min(total, start + max(0.1, float(duration)))
-    times = np.asarray(raw.times)
-    indices = np.where((times >= start) & (times <= end))[0]
-    if indices.size == 0:
-        indices = np.arange(min(data.shape[1], len(times)))
-    step = max(1, indices.size // 2000)
-    indices = indices[::step]
-    if all_channels:
-        selected = list(range(len(names)))
-    else:
-        selected = list(range(page * 16, min((page + 1) * 16, len(names))))
-    if not selected:
-        return None
-    selected_data = data[selected][:, indices]
-    offsets = np.arange(len(selected), dtype=float) * 2.0
-    scale = max(float(np.abs(selected_data).max()), 1e-12)
-    figure, axis = plt.subplots(
-        figsize=(11, max(3.0, 0.5 * len(selected))),
-        constrained_layout=True,
-    )
-    for row in range(len(selected)):
-        axis.plot(
-            times[indices], selected_data[row] / scale + offsets[row],
-            linewidth=0.5, color="#315d91",
-        )
-    axis.set_yticks(offsets)
-    axis.set_yticklabels([names[index] for index in selected], fontsize=7)
-    axis.set_xlabel("time (s)")
-    axis.set_title(
-        f"全通道交互查看（当前处理后 Raw）：{step_id}，"
-        f"{len(selected)}/{len(names)} 通道，{start:.1f}–{end:.1f} s",
-        fontsize=9,
-    )
-    axis.legend(["当前处理后 Raw"], loc="upper right", fontsize=8)
-    return figure
-
-
-def _render_interactive_viewer(result, step_id: str) -> None:
-    raw = getattr(result, "processed_raw", None)
-    if raw is None or not hasattr(raw, "times"):
-        return
+def _render_interactive_viewer(
+    result, step_id: str, input_path: str | None, config: dict
+) -> None:
     with st.expander("查看全部通道 / 指定时间段"):
         enabled = st.checkbox(
-            "启用交互绘图", value=False, key=f"interactive_enabled_{step_id}"
+            "启动交互绘图", value=False, key=f"interactive_enabled_{step_id}"
         )
         if not enabled:
-            st.caption("按需启用；默认不绘制，不影响一键分析耗时。")
+            st.caption("按需启动；默认不序列化信号，不影响一键分析耗时。")
             return
-        total = float(raw.times[-1] - raw.times[0]) if len(raw.times) else 0.0
-        columns = st.columns(2)
-        start = columns[0].number_input(
-            "起点 (s)", min_value=0.0, max_value=max(total, 0.1),
-            value=0.0, step=0.5, key=f"interactive_start_{step_id}",
-        )
-        duration = columns[1].number_input(
-            "时长 (s)", min_value=0.5, max_value=max(total, 0.5),
-            value=min(10.0, max(total, 0.5)), step=0.5,
-            key=f"interactive_duration_{step_id}",
-        )
-        names = eeg_names(raw)
-        all_channels = st.checkbox(
-            "展开全部通道", value=False, key=f"interactive_all_{step_id}"
-        )
-        pages = max(1, math.ceil(len(names) / 16)) if names else 1
-        page = 0
-        if not all_channels:
-            page = st.selectbox(
-                "通道分页（每页 16 通道）",
-                options=list(range(1, pages + 1)),
-                key=f"interactive_page_{step_id}",
-            ) - 1
-        figure = _interactive_trace_figure(
-            raw, step_id, start, duration, page, all_channels
-        )
-        if figure is not None:
-            st.pyplot(figure, clear_figure=True)
+        if not input_path:
+            st.info("当前会话缺少输入文件路径，无法重建步骤前后信号。")
+            return
+        record = result.record(step_id)
+        cache = st.session_state.setdefault("eeg_interactive_payloads", {})
+        key = f"{result.meta.get('input_hash', '')}|{record.output_hash}|{step_id}"
+        payload = cache.get(key)
+        if payload is None:
+            try:
+                with st.spinner("正在按需构建步骤前后波形（不重跑默认分析）..."):
+                    captured = capture_step_raws(input_path, config, step_id)
+                    if captured is not None:
+                        payload = build_payload(captured[0], captured[1], step_id)
+                if payload is not None:
+                    if len(cache) >= 5:
+                        cache.clear()
+                    cache[key] = payload
+            except Exception as exc:  # 可读提示，不泄露 traceback
+                st.info(f"交互波形构建失败：{exc}")
+                return
+        if payload is None:
+            st.info("该步骤没有可用的公共 EEG 通道，或前后采样率不一致，未生成交互波形。")
+            return
+        estimate = payload.get("estimate", {})
         st.caption(
-            "交互图基于当前处理后 Raw；静态步骤图保留该步骤滤波/重参考前后的均匀抽样短窗。"
+            f"公共 EEG 通道 {len(payload['channels'])} 个 · "
+            f"总时长 {payload['duration_s']:.1f} s · "
+            f"包络约 {estimate.get('base64_mib', 0):.2f} MiB（Base64）"
         )
+        components.html(component_html(payload), height=580, scrolling=False)
 
 
 def _pairs_text(pairs: list[dict[str, str]]) -> str:
@@ -403,77 +466,136 @@ def _render_interpretation_tab(
         st.info("本次没有可展示的解读。")
         return
     st.subheader("规则化解读")
+    descriptive = [
+        item for item in items
+        if not item.is_refusal and not item.rule_id.startswith("R-LIM-")
+    ]
+    refusals = [item for item in items if item.is_refusal]
+    limitations_items = [
+        item for item in items if item.rule_id.startswith("R-LIM-")
+    ]
+    st.caption("左侧色条：蓝色=描述性解读，琥珀=拒绝解读，灰蓝=局限性。")
+    if descriptive:
+        st.markdown("**描述性解读**")
+        st.markdown(
+            _interpretation_cards_html(descriptive, "descriptive"),
+            unsafe_allow_html=True,
+        )
+    if refusals:
+        st.markdown("**拒绝解读**")
+        st.markdown(
+            _interpretation_cards_html(refusals, "refusal"),
+            unsafe_allow_html=True,
+        )
+    st.markdown("**完整规则明细**")
     _show_table(interpretation_rows(items), "interpretation_rules", expand)
     limitations = limitation_rows(items)
     st.subheader("局限性")
+    if limitations_items:
+        st.markdown(
+            _interpretation_cards_html(limitations_items, "limitation"),
+            unsafe_allow_html=True,
+        )
     _show_table(limitations, "interpretation_limitations", expand)
 
 
 def main() -> None:
+    show_background, card_alpha, scrim_alpha = _render_sidebar()
+    background_uri = _background_uri(str(BACKGROUND_PATH))
+    if show_background and background_uri is None:
+        st.sidebar.caption("背景资产缺失，已回退暮蓝渐变。")
+    st.markdown(
+        f"<style>{build_theme_css(background_uri if show_background else None, card_alpha, scrim_alpha)}</style>",
+        unsafe_allow_html=True,
+    )
+    components.html(LIGHTBOX_HTML, height=0, scrolling=False)
+
+    st.markdown(
+        '<div class="eeg-eyebrow">EEG WORKBENCH · LOCAL ANALYSIS</div>',
+        unsafe_allow_html=True,
+    )
     st.title("EEG 一键分析助手")
-    st.caption("上传 EDF/SET → 一键分析 → 质量评级 → 导出报告与复现包。不用于临床判断。")
-
-    mode_label = st.radio("模式", ["初学者", "专家"], horizontal=True)
-    mode = "expert" if mode_label == "专家" else "novice"
-    show_steps = st.toggle("显示每一步结果", value=True)
-    show_log = st.toggle("显示执行步骤", value=True)
-
-    uploaded = st.file_uploader(
-        "上传脑电文件（可多选配套文件）",
-        type=list(UPLOAD_TYPES),
-        accept_multiple_files=True,
-    )
-    st.caption(
-        "多文件规则：.set 需同时选择同名 .fdt；BrainVision 需同时选择 "
-        ".vhdr + .eeg（可选 .vmrk）；单传 .eeg/.fdt/.vmrk 会提示补传。"
-    )
-    companion = st.file_uploader(
-        "补充配套文件（可选，可多选）",
-        type=list(UPLOAD_TYPES),
-        accept_multiple_files=True,
+    st.markdown(
+        '<p class="eeg-hero-sub">'
+        "上传 EDF / SET 等脑电文件，一键完成预处理、频谱与 ERP 分析，"
+        "导出带解读的报告和可复现包。全程在本机临时目录处理，"
+        '<span class="eeg-version-chip">v1.0.0 · S01–S17 审计链</span>'
+        "</p>",
+        unsafe_allow_html=True,
     )
 
-    config = st.session_state.get("config") or load_config()
+    with st.container(border=True, key="upload_panel"):
+        st.markdown(
+            '<div class="eeg-eyebrow">01 · 数据与运行选项</div>',
+            unsafe_allow_html=True,
+        )
+        mode_label = st.radio("模式", ["初学者", "专家"], horizontal=True)
+        mode = "expert" if mode_label == "专家" else "novice"
+        option_columns = st.columns(2)
+        with option_columns[0]:
+            show_steps = st.toggle("显示每一步结果", value=True)
+        with option_columns[1]:
+            show_log = st.toggle("显示执行步骤", value=True)
 
-    if mode == "expert":
-        controls = build_param_controls(config, mode)
-        overrides: dict[str, object] = {}
-        group_names = list(dict.fromkeys(control["group"] for control in controls))
-        for group_name in group_names:
-            with st.expander(group_name, expanded=False):
-                for control in controls:
-                    if control["group"] == group_name:
-                        overrides[control["key"]] = _render_control(control)
-        if st.button("应用参数并重跑"):
-            try:
-                new_config = apply_param_overrides(config, overrides)
-                if "input_path" in st.session_state:
-                    new_result = _run_with_status(
-                        Path(st.session_state["input_path"]), new_config
-                    )
-                    st.session_state["config"] = new_config
-                    st.session_state["result"] = new_result
-                    st.success("已按新参数重跑。")
-                else:
-                    st.session_state["config"] = new_config
-                    st.info("参数已保存；上传文件后可一键分析。")
-            except Exception as exc:  # 可读提示，不泄露 traceback
-                _show_error(exc)
+        uploaded = st.file_uploader(
+            "上传脑电文件（可多选配套文件）",
+            type=list(UPLOAD_TYPES),
+            accept_multiple_files=True,
+        )
+        st.caption(
+            "多文件规则：.set 需同时选择同名 .fdt；BrainVision 需同时选择 "
+            ".vhdr + .eeg（可选 .vmrk）；单传 .eeg/.fdt/.vmrk 会提示补传。"
+        )
+        companion = st.file_uploader(
+            "补充配套文件（可选，可多选）",
+            type=list(UPLOAD_TYPES),
+            accept_multiple_files=True,
+        )
 
-    if st.button("一键分析", type="primary"):
-        files = _uploaded_files(uploaded, companion)
-        if not files:
-            st.warning("请先上传脑电文件及必要的配套文件。")
-        else:
-            try:
-                directory = _workdir()
-                paths = _save_uploads(files, directory)
-                path = select_upload_entry(paths)
-                st.session_state["input_path"] = str(path)
-                st.session_state["config"] = config
-                st.session_state["result"] = _run_with_status(path, config)
-            except Exception as exc:  # 可读提示，不泄露 traceback
-                _show_error(exc)
+        config = st.session_state.get("config") or load_config()
+
+        if mode == "expert":
+            controls = build_param_controls(config, mode)
+            overrides: dict[str, object] = {}
+            group_names = list(dict.fromkeys(control["group"] for control in controls))
+            for group_name in group_names:
+                with st.expander(group_name, expanded=False):
+                    for control in controls:
+                        if control["group"] == group_name:
+                            overrides[control["key"]] = _render_control(control)
+            if st.button("应用参数并重跑"):
+                try:
+                    new_config = apply_param_overrides(config, overrides)
+                    if "input_path" in st.session_state:
+                        new_result = _run_with_status(
+                            Path(st.session_state["input_path"]), new_config
+                        )
+                        st.session_state["config"] = new_config
+                        st.session_state["result"] = new_result
+                        st.success("已按新参数重跑。")
+                    else:
+                        st.session_state["config"] = new_config
+                        st.info("参数已保存；上传文件后可一键分析。")
+                except Exception as exc:  # 可读提示，不泄露 traceback
+                    _show_error(exc)
+
+        analyze_clicked = st.button(
+            "一键分析", type="primary", width="stretch"
+        )
+        if analyze_clicked:
+            files = _uploaded_files(uploaded, companion)
+            if not files:
+                st.warning("请先上传脑电文件及必要的配套文件。")
+            else:
+                try:
+                    directory = _workdir()
+                    paths = _save_uploads(files, directory)
+                    path = select_upload_entry(paths)
+                    st.session_state["input_path"] = str(path)
+                    st.session_state["config"] = config
+                    st.session_state["result"] = _run_with_status(path, config)
+                except Exception as exc:  # 可读提示，不泄露 traceback
+                    _show_error(exc)
 
     result = st.session_state.get("result")
     if result is None:
@@ -500,13 +622,25 @@ def main() -> None:
     ])
     with tabs[0]:
         st.subheader("体检概览")
+        metric_rows = metric_table_rows(result.analysis["metrics"]["table"])
+        kpi_columns = st.columns(4)
+        with kpi_columns[0]:
+            st.metric("通道数", str(int(result.summary["n_channels"])))
+        with kpi_columns[1]:
+            st.metric("采样率", f"{float(result.summary['sfreq']):.1f} Hz")
+        with kpi_columns[2]:
+            st.metric("记录时长", f"{float(result.summary['duration_s']):.1f} s")
+        with kpi_columns[3]:
+            st.metric("事件数", str(int(result.summary["n_events"])))
         _show_table(summary_rows(result.summary), "summary_full", expand_all)
-        st.subheader("质量评级")
-        _show_table(
-            metric_table_rows(result.analysis["metrics"]["table"]),
-            "metrics_full", expand_all,
+        st.markdown(
+            '<div class="eeg-eyebrow">QUALITY SIGNALS · 18 项指标</div>',
+            unsafe_allow_html=True,
         )
-        st.caption("以上为全部体检字段与 18 项质量指标，无隐藏行。")
+        st.markdown(_quality_summary_html(metric_rows), unsafe_allow_html=True)
+        st.subheader("质量评级")
+        _show_table(metric_rows, "metrics_full", expand_all)
+        st.caption("以上为全部体检字段与 18 项质量指标，无隐藏行；不输出单一总分。")
 
     with tabs[1]:
         if view.step_sections:
@@ -522,12 +656,14 @@ def main() -> None:
                     if record is not None:
                         _render_record_tables(record, expand_all)
                     for index, figure in enumerate(section.figures):
-                        _render_figure(figure, f"{section.step_id}_{index}")
+                        _render_figure(figure)
                     if any(
                         figure.get("kind") == "comparison"
                         for figure in section.figures
                     ):
-                        _render_interactive_viewer(result, section.step_id)
+                        _render_interactive_viewer(
+                            result, section.step_id, input_path, config
+                        )
                     if not section.figures and section.status == "ok":
                         st.caption("该步骤无前后对比图。")
         if view.log_rows:
@@ -565,32 +701,60 @@ def main() -> None:
 
     with tabs[5]:
         st.subheader("导出")
+        st.caption("三个文件均由本次运行结果生成；HTML 自包含，PDF 已嵌入中文字体。")
         for error in export_errors:
             st.error(error)
         if report_bundle is not None:
             html_path = write_report(report_bundle, _workdir() / "report.html")
-            st.download_button(
-                "下载 HTML 报告", html_path.read_bytes(),
-                file_name="eeg_report.html", mime="text/html",
-                width="stretch",
-            )
-            try:
-                pdf_path = export_pdf(report_bundle.html, _workdir() / "report.pdf")
+            export_columns = st.columns(3)
+            with export_columns[0]:
+                st.markdown(
+                    '<div class="eeg-export-note"><strong>HTML 报告</strong><br>'
+                    "单文件分发，保留全部章节、图片与本地灯箱。</div>",
+                    unsafe_allow_html=True,
+                )
                 st.download_button(
-                    "下载 PDF 报告", pdf_path.read_bytes(),
-                    file_name="eeg_report.pdf", mime="application/pdf",
+                    "下载 HTML 报告", html_path.read_bytes(),
+                    file_name="eeg_report.html", mime="text/html",
                     width="stretch",
                 )
-            except ReportError as exc:
-                st.info(str(exc))
-            except Exception as exc:
-                _show_error(exc)
-        if repro_bundle is not None:
-            st.download_button(
-                "下载复现包", repro_bundle.path.read_bytes(),
-                file_name="repro_bundle.zip", mime="application/zip",
-                width="stretch",
-            )
+            with export_columns[1]:
+                st.markdown(
+                    '<div class="eeg-export-note"><strong>PDF 报告</strong><br>'
+                    '<span class="eeg-version-chip">推荐 · 打印/传阅</span></div>',
+                    unsafe_allow_html=True,
+                )
+                try:
+                    pdf_path = export_pdf(
+                        report_bundle.html, _workdir() / "report.pdf"
+                    )
+                    st.download_button(
+                        "下载 PDF 报告", pdf_path.read_bytes(),
+                        file_name="eeg_report.pdf", mime="application/pdf",
+                        width="stretch", type="primary",
+                    )
+                except ReportError as exc:
+                    st.info(str(exc))
+                except Exception as exc:
+                    _show_error(exc)
+            with export_columns[2]:
+                if repro_bundle is not None:
+                    st.markdown(
+                        '<div class="eeg-export-note"><strong>复现包</strong><br>'
+                        "配置、环境、哈希、获取脚本与复现脚本。</div>",
+                        unsafe_allow_html=True,
+                    )
+                    st.download_button(
+                        "下载复现包", repro_bundle.path.read_bytes(),
+                        file_name="repro_bundle.zip", mime="application/zip",
+                        width="stretch",
+                    )
+                else:
+                    st.markdown(
+                        '<div class="eeg-export-note">复现包未生成，'
+                        "请查看上方错误提示。</div>",
+                        unsafe_allow_html=True,
+                    )
 
 
 main()

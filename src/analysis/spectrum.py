@@ -14,7 +14,7 @@ import numpy as np
 
 from analysis.spectral_param import fit_aperiodic
 from core.config import get
-from core.figures import FIGURE_DPI, save_figure
+from core.figures import FIGURE_DPI, FIGURE_PAD_INCHES, save_figure
 from core.step_record import StepRecord, Timer, fingerprint, software_versions
 from preprocess.filters import ParamError
 
@@ -86,7 +86,7 @@ def _save_topomap(
     mne.viz.plot_topomap(values, info, axes=axis, show=False, cmap="RdBu_r")
     axis.set_title(title, fontsize=9)
     path = out_dir / f"S12_topomap_{slug}.png"
-    figure.savefig(path, dpi=FIGURE_DPI, bbox_inches="tight")
+    figure.savefig(path, dpi=FIGURE_DPI, bbox_inches="tight", pad_inches=FIGURE_PAD_INCHES)
     plt.close(figure)
     return str(path)
 

@@ -14,6 +14,10 @@ import io
 import json
 import math
 import os
+import shutil
+import tempfile
+import threading
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -27,13 +31,17 @@ from core.step_record import StepRecord, Timer, software_versions
 from interpret.engine import build_interpret_record, interpret
 
 TEMPLATE_DIR = Path(__file__).resolve().parent / "templates"
-_FONT_ROOT = os.environ.get("WINDIR") or os.environ.get("SystemRoot")
-FONT_PATH = (
-    Path(_FONT_ROOT) / "Fonts" / "simhei.ttf" if _FONT_ROOT else Path("simhei.ttf")
-)
 SEMISYNTHETIC_PATH = (
     Path(__file__).resolve().parents[2] / "outputs" / "semisynthetic_validation.json"
 )
+PDF_GLYPH_SAMPLE = "脑电报告质量评级µ²≤≥−"
+_PDF_FONT_LOCK = threading.Lock()
+
+
+@dataclass(frozen=True)
+class PdfFontSelection:
+    normal: Path
+    bold: Path
 
 
 class ReportError(RuntimeError):
@@ -220,7 +228,9 @@ def _image_data(path: str | Path | None) -> str | None:
 
 def _figure_to_data(figure: Any) -> str | None:
     buffer = io.BytesIO()
-    figure.savefig(buffer, format="png", dpi=FIGURE_DPI, bbox_inches="tight")
+    figure.savefig(
+        buffer, format="png", dpi=FIGURE_DPI, bbox_inches="tight", pad_inches=0.18
+    )
     return base64.b64encode(buffer.getvalue()).decode()
 
 
@@ -234,11 +244,13 @@ def _psd_figure(spectrum: dict[str, Any]) -> str | None:
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
-    figure, axis = plt.subplots(figsize=(7, 3))
+    figure, axis = plt.subplots(figsize=(7, 3), constrained_layout=True)
     axis.semilogy(freqs, psd, linewidth=1.0)
     axis.set_xlabel("frequency (Hz)")
-    axis.set_ylabel("PSD (V^2/Hz)")
-    axis.set_title("mean PSD")
+    axis.set_ylabel("PSD (V²/Hz)")
+    channels = spectrum.get("ch_names") or []
+    title = f"平均 PSD（{len(channels)} 个可用 EEG 通道均值）" if channels else "平均 PSD"
+    axis.set_title(title, fontsize=10, pad=8)
     data = _figure_to_data(figure)
     plt.close(figure)
     return data
@@ -917,7 +929,11 @@ def _build_context(result: Any, config: dict[str, Any], interpretations: list[An
         channel_relative_rows.append(relative_row)
 
     topomaps = [
-        data for data in (_image_data(item.get("path")) for item in (s12.figures or [])) if data
+        data
+        for item in (s12.figures or [])
+        if "topomap" in Path(str(item.get("path", ""))).name
+        for data in (_image_data(item.get("path")),)
+        if data
     ] if s12 else []
     psd_image = _psd_figure(spectrum)
 
@@ -1189,26 +1205,169 @@ def write_report(bundle: ReportBundle, html_path: str | Path) -> Path:
     return path
 
 
+def _font_pairs() -> list[tuple[Path, Path]]:
+    windows_fonts = None
+    font_root = os.environ.get("WINDIR") or os.environ.get("SystemRoot")
+    if font_root:
+        windows_fonts = Path(font_root) / "Fonts"
+    pairs: list[tuple[Path, Path]] = []
+    if windows_fonts is not None:
+        pairs.extend([
+            (windows_fonts / "msyh.ttc", windows_fonts / "msyhbd.ttc"),
+            (windows_fonts / "simhei.ttf", windows_fonts / "simhei.ttf"),
+            (windows_fonts / "Deng.ttf", windows_fonts / "Dengb.ttf"),
+            (windows_fonts / "simsun.ttc", windows_fonts / "simsunb.ttf"),
+        ])
+    pairs.extend([
+        (
+            Path("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"),
+            Path("/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc"),
+        ),
+        (
+            Path("/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc"),
+            Path("/usr/share/fonts/truetype/noto/NotoSansCJK-Bold.ttc"),
+        ),
+        (
+            Path("/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc"),
+            Path("/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc"),
+        ),
+        (
+            Path("/usr/share/fonts/truetype/wqy/wqy-microhei.ttc"),
+            Path("/usr/share/fonts/truetype/wqy/wqy-microhei.ttc"),
+        ),
+        (
+            Path("/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf"),
+            Path("/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf"),
+        ),
+    ])
+    unique: list[tuple[Path, Path]] = []
+    seen: set[Path] = set()
+    for normal, bold in pairs:
+        try:
+            key = normal.resolve()
+        except OSError:
+            key = normal
+        if key in seen:
+            continue
+        seen.add(key)
+        unique.append((normal, bold))
+    return unique
+
+
+def _font_supports(path: Path) -> bool:
+    if not path.is_file():
+        return False
+    try:
+        from fontTools.ttLib import TTFont
+
+        font = TTFont(str(path), fontNumber=0, lazy=True)
+    except Exception:
+        return False
+    try:
+        cmap: set[int] = set()
+        for table in font["cmap"].tables:
+            cmap.update(table.cmap)
+        return all(ord(char) in cmap for char in PDF_GLYPH_SAMPLE)
+    finally:
+        font.close()
+
+
+def resolve_pdf_fonts() -> PdfFontSelection:
+    """选择同时覆盖中文与 µ²≤≥− 的系统 CJK 字体；无独立粗体时复用常规体。"""
+    for normal, bold in _font_pairs():
+        if not _font_supports(normal):
+            continue
+        if not _font_supports(bold):
+            bold = normal
+        return PdfFontSelection(normal=normal.resolve(), bold=bold.resolve())
+    raise ReportError(
+        "PDF 不可用：未找到覆盖中文和 µ²≤≥− 的 CJK 字体。"
+        "Windows 请确认微软雅黑或黑体可用；Linux 请安装 fonts-noto-cjk。"
+    )
+
+
+@contextmanager
+def _xhtml2pdf_use_closed_fonts(font_paths: set[Path]):
+    # xhtml2pdf 0.2.17 将字体写入未关闭的临时文件，Windows 下 ReportLab 重开失败。
+    from xhtml2pdf.files import pisaFileObject
+
+    known = {path.resolve(): path for path in font_paths}
+    original = pisaFileObject.getNamedFile
+
+    def get_named_file(self):
+        try:
+            candidate = Path(str(self.uri)).resolve()
+        except (OSError, ValueError):
+            candidate = None
+        if candidate in known:
+            return str(known[candidate])
+        return original(self)
+
+    pisaFileObject.getNamedFile = get_named_file
+    try:
+        yield
+    finally:
+        pisaFileObject.getNamedFile = original
+
+
+def _with_pdf_font_css(html: str, normal: Path, bold: Path) -> str:
+    style = (
+        "<style>"
+        "@font-face { font-family: 'EEGCJK'; "
+        f"src: url('{normal.as_posix()}'); font-weight: normal; }}"
+        "@font-face { font-family: 'EEGCJK'; "
+        f"src: url('{bold.as_posix()}'); font-weight: bold; }}"
+        "body, div, p, li, td, th, h1, h2, h3, h4, span, strong, em, "
+        "summary, table { font-family: 'EEGCJK'; }"
+        "h1, h2, h3, h4, th, strong, summary { font-weight: bold; }"
+        ".web-only { display: none !important; }"
+        "table { width: 100% !important; table-layout: fixed !important; "
+        "border-collapse: collapse; font-size: 8.8pt; }"
+        "th, td { padding: 3px 4px; vertical-align: top; line-height: 1.35; "
+        "word-wrap: break-word; overflow-wrap: anywhere; word-break: break-all; }"
+        "thead { display: table-header-group; }"
+        "tr { page-break-inside: avoid; break-inside: avoid; }"
+        "img { page-break-inside: avoid; }"
+        "</style>"
+    )
+    # xhtml2pdf 的 repeat=1 会把首行作为跨页重复表头；浏览器忽略该扩展属性。
+    html = html.replace("<table", '<table repeat="1"')
+    if "</head>" in html:
+        return html.replace("</head>", f"{style}</head>", 1)
+    return f"{style}{html}"
+
+
 def export_pdf(html: str, pdf_path: str | Path) -> Path:
     try:
         from xhtml2pdf import pisa
     except ImportError as exc:
         raise ReportError("PDF 不可用：缺少 xhtml2pdf 依赖。") from exc
-    if not FONT_PATH.exists():
-        raise ReportError(f"PDF 不可用：未找到中文字体 {FONT_PATH}。")
-    font_url = FONT_PATH.as_posix()
-    styled = html.replace(
-        "<head>",
-        "<head><style>"
-        f"@font-face {{ font-family: cjk; src: url('file:///{font_url}'); }}"
-        "body, table, h1, h2, h3, p, li, td, th { font-family: cjk; }"
-        "</style>",
-        1,
-    )
+    fonts = resolve_pdf_fonts()
     path = Path(pdf_path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("wb") as handle:
-        status = pisa.CreatePDF(io.StringIO(styled), dest=handle, encoding="utf-8")
+    try:
+        with _PDF_FONT_LOCK:
+            with tempfile.TemporaryDirectory(prefix="eeg_pdf_fonts_") as temp_dir:
+                normal = Path(temp_dir) / f"cjk-normal{fonts.normal.suffix.lower()}"
+                bold = Path(temp_dir) / f"cjk-bold{fonts.bold.suffix.lower()}"
+                shutil.copyfile(fonts.normal, normal)
+                if fonts.bold == fonts.normal:
+                    bold = normal
+                else:
+                    shutil.copyfile(fonts.bold, bold)
+                styled = _with_pdf_font_css(html, normal, bold)
+                with _xhtml2pdf_use_closed_fonts({normal, bold}):
+                    with path.open("wb") as handle:
+                        status = pisa.CreatePDF(
+                            io.StringIO(styled), dest=handle, encoding="utf-8"
+                        )
+    except ReportError:
+        path.unlink(missing_ok=True)
+        raise
+    except Exception as exc:
+        path.unlink(missing_ok=True)
+        raise ReportError(f"PDF 渲染失败：{exc}") from exc
     if status.err:
+        path.unlink(missing_ok=True)
         raise ReportError(f"PDF 渲染失败：{status.err}")
     return path

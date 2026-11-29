@@ -18,6 +18,7 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 export = ["templates/*.j2"]
+ui = ["assets/*.jpg"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -116,7 +116,7 @@
 - **证据**：FR-08「HTML，可转 PDF」；5.1 技术栈无任何 PDF 转换库。
 - **问题**：PDF 路径无法实现；WeasyPrint 需系统级 GTK 库，Playwright 需下载浏览器，都与「最小可行」冲突。
 - **建议**：① **推荐**：HTML 为 P0 必达，PDF 列为可选能力，依赖缺失时明确提示「PDF 不可用 + 原因」，HTML 仍成功；② 引入 WeasyPrint 或 Playwright 并接受新增重依赖。
-- **已处置**：采用 xhtml2pdf 0.2.17（纯 Python，reportlab 后端；SimHei 中文字体；支持内嵌 base64 图），见 05-ui-report.md 2.3；`test_fr08_pdf_export` 实际生成并断言 `%PDF`。依赖缺失时降级为「PDF 不可用 + 原因」，HTML 仍成功。
+- **已处置**：采用 xhtml2pdf 0.2.17（纯 Python，reportlab 后端；2026-11-29 改为多级 CJK 字体链与 TrueType 嵌入，支持内嵌 base64 图），见 05-ui-report.md 2.3；`test_fr08_pdf_export` 与 `test_fr08_pdf_cjk_font_embedded_and_symbols` 实测字体与中文；依赖/字体缺失时降级为「PDF 不可用 + 原因」，HTML 仍成功。
 - **影响**：FR-08、5.1 技术栈。
 
 ### OI-12 「指标一致」没有容差定义 ｜待裁决
