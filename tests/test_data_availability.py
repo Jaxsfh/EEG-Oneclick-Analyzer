@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -17,6 +18,7 @@ import pytest
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 MANIFEST_PATH = PROJECT_ROOT / "scripts" / "test_data_manifest.json"
+ABS_PATH = re.compile(r"(?<![A-Za-z])[A-Za-z]:[\\/]")
 
 # 与 scripts/fetch_test_data.py 的下载清单一致
 FILES = [
@@ -102,6 +104,15 @@ def test_fr01_fetch_script_verify_only_does_not_write_manifest(subprocess_env) -
     missing = [rel for rel in FILES if not (PROJECT_ROOT / rel).exists()]
     if missing:
         pytest.skip(f"测试数据未缓存：{missing}；请先运行 fetch_test_data.py")
+
+    for path in (
+        MANIFEST_PATH,
+        PROJECT_ROOT / "scripts" / "fetch_test_data.py",
+        PROJECT_ROOT / "scripts" / "add_local_eeglab_samples.py",
+    ):
+        assert not ABS_PATH.search(path.read_text(encoding="utf-8")), (
+            f"发布包文件包含本机绝对路径: {path}"
+        )
 
     before = MANIFEST_PATH.read_bytes()
     before_mtime = MANIFEST_PATH.stat().st_mtime_ns
