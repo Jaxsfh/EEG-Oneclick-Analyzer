@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <title>EEG 一键分析报告</title>
 <style>
-  @page { size: A4; margin: 15mm 13mm 17mm; }
+  @page { size: A4; margin: 12mm 10mm; }
   body { font-family: "Segoe UI", "Microsoft YaHei", "Noto Sans CJK SC", "SimHei", sans-serif; color: #1f2937; background: #fff; margin: 26px; line-height: 1.5; font-size: 10pt; }
   h1 { font-size: 22px; color: #0c1730; border-bottom: 3px solid #e8922d; padding-bottom: 7px; }
   h2 { font-size: 17px; color: #13213c; margin-top: 24px; border-left: 4px solid #e8922d; background: #fff8ed; padding: 6px 9px; }
@@ -38,13 +38,34 @@
   .lightbox-toolbar button:hover { border-color: #f5a642; color: #ffd9a0; }
   .lightbox-hint { position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%); color: #cbd5e1; font-size: 11px; letter-spacing: .02em; background: rgba(11,18,36,.72); border: 1px solid rgba(180,205,255,.14); border-radius: 999px; padding: 5px 10px; white-space: nowrap; pointer-events: none; }
   .web-only { }
+  .report-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 0 0 18px; padding: 10px 14px; border: 1px solid #d8e1ee; border-radius: 8px; background: #f7faff; color: #253754; }
+  .report-toolbar strong { color: #0c1730; }
+  .report-toolbar span { margin-left: 8px; color: #5b6475; font-size: 11px; }
+  .report-toolbar button { font: inherit; padding: 7px 13px; border: 1px solid #d98224; border-radius: 7px; background: #e8922d; color: #fff; font-weight: bold; cursor: pointer; }
+  .report-toolbar button:hover { background: #f5a642; border-color: #e8922d; }
   @media print {
-    .web-only, .lightbox, .lightbox-toolbar, .lightbox-hint { display: none !important; }
+    .report-toolbar, .no-print, .web-only, .lightbox, .lightbox-toolbar, .lightbox-hint { display: none !important; }
+    body { margin: 0; font-size: 9.5pt; background: #fff !important; color: #111 !important; }
+    h1 { font-size: 18pt; }
+    h2 { font-size: 13pt; }
+    h3 { font-size: 11pt; }
+    h1, h2, h3 { break-after: avoid; page-break-after: avoid; }
+    a { color: #111 !important; text-decoration: none; }
+    table { width: 100% !important; table-layout: fixed !important; font-size: 8.6pt; }
+    th, td { overflow-wrap: anywhere; word-wrap: break-word; word-break: break-word; }
+    thead { display: table-header-group; }
+    tr, img, figure { break-inside: avoid; page-break-inside: avoid; }
+    img { max-width: 100% !important; height: auto !important; }
+    details { break-inside: auto; }
     .figure { cursor: default; }
   }
 </style>
 </head>
 <body>
+<div class="report-toolbar no-print">
+  <div><strong>HTML 离线报告</strong><span>可在打印对话框中选择「另存为 PDF」</span></div>
+  <button type="button" onclick="window.printReport()">打印 / 另存为 PDF</button>
+</div>
 <h1>EEG 一键分析报告</h1>
 
 <section>
@@ -115,6 +136,18 @@
     {% endfor %}
     </tbody>
   </table>
+  {% if preprocess_drop %}
+  <h3>用户手动剔除电极</h3>
+  <table class="drop-channel-table">
+    <colgroup><col style="width:24%"><col style="width:76%"></colgroup>
+    <thead><tr><th style="width:24%">项目</th><th style="width:76%">通道</th></tr></thead>
+    <tbody>
+    {% for row in preprocess_drop %}
+    <tr><td>{{ row.item }}</td><td>{{ row.value }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
   <h3>步骤记录（S02–S11）</h3>
   <table class="preprocess-table dense">
     <colgroup><col style="width:15%"><col style="width:8%"><col style="width:35%"><col style="width:22%"><col style="width:20%"></colgroup>
@@ -442,6 +475,29 @@
   document.addEventListener("keydown", function (event) {
     if (event.key === "Escape" && overlay.classList.contains("open")) close();
   });
+})();
+</script>
+<script>
+(function () {
+  var printState = new Map();
+  function expandForPrint() {
+    document.querySelectorAll("details").forEach(function (item) {
+      if (!printState.has(item)) printState.set(item, item.open);
+      item.open = true;
+    });
+  }
+  function restoreAfterPrint() {
+    document.querySelectorAll("details").forEach(function (item) {
+      if (printState.has(item)) item.open = printState.get(item);
+    });
+    printState.clear();
+  }
+  window.printReport = function () {
+    expandForPrint();
+    window.print();
+  };
+  window.addEventListener("beforeprint", expandForPrint);
+  window.addEventListener("afterprint", restoreAfterPrint);
 })();
 </script>
 </body>

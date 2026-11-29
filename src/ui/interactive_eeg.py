@@ -74,12 +74,29 @@ def build_payload(
     before_env, bucket_hz = _envelope(centered_before, duration, buckets_per_second)
     after_env, _ = _envelope(centered_after, duration, buckets_per_second)
     combined_env = np.concatenate([before_env, after_env], axis=1)
-    common_scale = np.maximum(np.max(np.abs(combined_env), axis=(1, 2)), 1e-12)
-    robust_scale = np.percentile(np.abs(combined_env), 98, axis=(1, 2))
-    robust_scale = np.where(robust_scale > 0, robust_scale, common_scale)
-    global_robust = float(np.percentile(np.abs(combined_env), 98))
+    abs_env = np.abs(combined_env)
+    is_flat = np.all(abs_env <= 1e-12, axis=(1, 2))
+    median_env = np.median(combined_env, axis=(1, 2))
+    mad_env = np.median(
+        np.abs(combined_env - median_env[:, None, None]), axis=(1, 2)
+    )
+    p995 = np.percentile(abs_env, 99.5, axis=(1, 2))
+    # 稳健饱和尺度：优先 12×MAD，单点 1000× 伪迹不会把正常脑电压成 Int16 零值；
+    # MAD 为 0 的极短/稀疏信号回退到 p99.5。
+    quant_scale = np.where(12.0 * mad_env > 0, 12.0 * mad_env, p995)
+    quant_scale = np.where(
+        np.isfinite(quant_scale) & (quant_scale > 0), quant_scale, 1e-12
+    )
+    robust_scale = np.percentile(abs_env, 98, axis=(1, 2))
+    robust_scale = np.where(
+        np.isfinite(robust_scale) & (robust_scale > 0),
+        robust_scale,
+        quant_scale,
+    )
+    non_flat_robust = robust_scale[~is_flat]
+    global_robust = float(np.median(non_flat_robust)) if non_flat_robust.size else 1e-12
     if not np.isfinite(global_robust) or global_robust <= 0:
-        global_robust = float(np.max(common_scale))
+        global_robust = 1e-12
     diff_raw = centered_before - centered_after
     diff_centers = np.median(diff_raw, axis=1)
     diff_scales = np.percentile(
@@ -93,13 +110,14 @@ def build_payload(
         "sfreq": round(sfreq_before, 4),
         "bucket_hz": round(bucket_hz, 4),
         "n_buckets": int(before_env.shape[1]),
-        "scales": [float(value) for value in common_scale],
+        "scales": [float(value) for value in quant_scale],
         "robust_scales": [float(value) for value in robust_scale],
         "global_robust": global_robust,
+        "is_flat": [bool(value) for value in is_flat],
         "diff_centers": [float(value) for value in diff_centers],
         "diff_scales": [float(value) for value in diff_scales],
-        "before": _encode_signal(before_env, common_scale),
-        "after": _encode_signal(after_env, common_scale),
+        "before": _encode_signal(before_env, quant_scale),
+        "after": _encode_signal(after_env, quant_scale),
     }
     payload["estimate"] = estimate_payload_bytes(
         len(common), duration, buckets_per_second
@@ -146,8 +164,8 @@ _COMPONENT_HTML = """<!doctype html>
     --text: #f1f5f9;
     --muted: #aebed8;
     --accent: #f5a642;
-    --before: #38bdf8;
-    --after: #fb923c;
+    --before: #38BDF8;
+    --after: #F59E0B;
     --diff: #c084fc;
   }
   * { box-sizing: border-box; }
@@ -238,7 +256,9 @@ _COMPONENT_HTML = """<!doctype html>
       <span id="gain-label">1.00×</span>
     </span>
     <label class="offset-toggle"><input type="checkbox" id="overlay-offset">微偏移</label>
-    <span class="eeg-legend"><span class="before"><i></i>处理前</span><span class="after"><i></i>处理后</span><span class="diff"><i></i>差值</span></span>
+    <label class="offset-toggle"><input type="checkbox" id="before-dash">处理前虚线</label>
+    <label class="offset-toggle"><input type="checkbox" id="window-dc" checked>窗口去直流</label>
+    <span class="eeg-legend"><span class="before"><i></i>处理前（底层）</span><span class="after"><i></i>处理后（顶层）</span><span class="diff"><i></i>差值</span></span>
   </div>
   <div class="eeg-wave-plot">
     <div id="eeg-wave-scroll" class="eeg-wave-scroll">
@@ -257,6 +277,7 @@ _COMPONENT_HTML = """<!doctype html>
   "use strict";
   const DATA = __EEG_DATA__;
   const CHANNELS = DATA.channels || [];
+  const IS_FLAT = (DATA.is_flat || []).map(Boolean);
   const N_CHANNELS = CHANNELS.length;
   const DURATION = Number(DATA.duration_s) || 0;
   const BUCKET_HZ = Number(DATA.bucket_hz) || 1;
@@ -273,7 +294,7 @@ _COMPONENT_HTML = """<!doctype html>
   const scaleInfo = document.getElementById("eeg-wave-scale");
   const state = {
     mode: "overlay", scaleMode: "adaptive", window: 10, rows: 12, gain: 1,
-    overlayOffset: false,
+    overlayOffset: false, beforeDash: false, windowDc: true,
   };
   let pxPerSec = 1;
   let rowHeight = 1;
@@ -374,9 +395,10 @@ _COMPONENT_HTML = """<!doctype html>
       if (yTop + rowHeight < plotTop || yTop > plotBottom) continue;
       ctx.strokeStyle = "rgba(180, 205, 255, .1)";
       ctx.beginPath(); ctx.moveTo(g.labelWidth, yTop + rowHeight); ctx.lineTo(g.width, yTop + rowHeight); ctx.stroke();
-      ctx.fillStyle = "rgba(203, 213, 225, .84)";
+      const flat = !!IS_FLAT[channel];
+      ctx.fillStyle = flat ? "rgba(148, 163, 184, .62)" : "rgba(203, 213, 225, .84)";
       ctx.textAlign = "left";
-      ctx.fillText(CHANNELS[channel], 8, yBase);
+      ctx.fillText(CHANNELS[channel] + (flat ? " (平坦)" : ""), 8, yBase);
 
       // 每条泳道独立裁剪，允许 ±10% 行高余量，防止极端通道遮挡相邻通道。
       ctx.save();
@@ -387,24 +409,24 @@ _COMPONENT_HTML = """<!doctype html>
       const amplitude = rowHeight * 0.4 * state.gain;
       if (state.mode === "overlay") {
         drawSeries(BEFORE, channel, g, t0, t1, yBase, amplitude,
-          "rgba(56, 189, 248, .92)", 1.8, denom);
+          "rgba(56, 189, 248, .60)", 2.0, denom, state.beforeDash);
         drawSeries(AFTER, channel, g, t0, t1,
           yBase + (state.overlayOffset ? 1.5 : 0), amplitude,
-          "rgba(251, 146, 60, .88)", 1.25, denom);
+          "rgba(245, 158, 11, .95)", 1.25, denom, false);
       } else if (state.mode === "before") {
         drawSeries(BEFORE, channel, g, t0, t1, yBase, amplitude,
-          "rgba(56, 189, 248, .92)", 1.5, denom);
+          "rgba(56, 189, 248, .60)", 2.0, denom, state.beforeDash);
       } else if (state.mode === "after") {
         drawSeries(AFTER, channel, g, t0, t1, yBase, amplitude,
-          "rgba(251, 146, 60, .9)", 1.5, denom);
+          "rgba(245, 158, 11, .95)", 1.25, denom, false);
       } else if (state.mode === "difference") {
         drawDifference(channel, g, t0, t1, yBase, amplitude, state.gain);
       } else if (state.mode === "dual") {
         const subAmplitude = Math.max(1, rowHeight * 0.18 * state.gain);
         drawSeries(BEFORE, channel, g, t0, t1, yBase - rowHeight * 0.23,
-          subAmplitude, "rgba(56, 189, 248, .92)", 1.25, denom);
+          subAmplitude, "rgba(56, 189, 248, .60)", 2.0, denom, state.beforeDash);
         drawSeries(AFTER, channel, g, t0, t1, yBase + rowHeight * 0.23,
-          subAmplitude, "rgba(251, 146, 60, .92)", 1.25, denom);
+          subAmplitude, "rgba(245, 158, 11, .95)", 1.25, denom, false);
       }
       ctx.restore();
     }
@@ -427,24 +449,41 @@ _COMPONENT_HTML = """<!doctype html>
     return state.scaleMode === "uniform" ? global : robust;
   }
 
-  function drawSeries(data, channel, g, t0, t1, yBase, amplitude, color, width, denom) {
+  function windowCenter(data, channel, start, end, scale) {
+    if (!state.windowDc || end <= start) return 0;
+    const base = channel * N_BUCKETS * 2;
+    const values = [];
+    for (let bucket = start; bucket < end; bucket += 1) {
+      const minValue = data[base + bucket * 2] / 32767 * scale;
+      const maxValue = data[base + bucket * 2 + 1] / 32767 * scale;
+      values.push((minValue + maxValue) / 2);
+    }
+    if (!values.length) return 0;
+    values.sort(function (a, b) { return a - b; });
+    return values[Math.floor(values.length / 2)];
+  }
+
+  function drawSeries(data, channel, g, t0, t1, yBase, amplitude, color, width, denom, dashed) {
     const start = Math.max(0, Math.floor(t0 * BUCKET_HZ));
     const end = Math.min(N_BUCKETS, Math.ceil(t1 * BUCKET_HZ));
     if (end <= start || !data.length) return;
     const base = channel * N_BUCKETS * 2;
     const scale = channelMaxScale(channel);
+    const center = windowCenter(data, channel, start, end, scale) / denom;
     ctx.beginPath();
     for (let bucket = start; bucket < end; bucket += 1) {
       const x = g.labelWidth + (bucket / BUCKET_HZ - t0) * pxPerSec;
       if (x < g.labelWidth || x > g.width) continue;
-      const minValue = data[base + bucket * 2] / 32767 * scale / denom;
-      const maxValue = data[base + bucket * 2 + 1] / 32767 * scale / denom;
+      const minValue = data[base + bucket * 2] / 32767 * scale / denom - center;
+      const maxValue = data[base + bucket * 2 + 1] / 32767 * scale / denom - center;
       ctx.moveTo(x, yBase - maxValue * amplitude);
       ctx.lineTo(x, yBase - minValue * amplitude);
     }
+    ctx.setLineDash(dashed ? [6, 4] : []);
     ctx.strokeStyle = color;
     ctx.lineWidth = width;
     ctx.stroke();
+    ctx.setLineDash([]);
   }
 
   function drawDifference(channel, g, t0, t1, yBase, amplitude) {
@@ -455,6 +494,19 @@ _COMPONENT_HTML = """<!doctype html>
     const scale = channelMaxScale(channel);
     const center = Number((DATA.diff_centers || [])[channel]) || 0;
     const diffScale = Number((DATA.diff_scales || [])[channel]) || 1e-12;
+    let windowDiffCenter = 0;
+    if (state.windowDc) {
+      const values = [];
+      for (let bucket = start; bucket < end; bucket += 1) {
+        const bCenter = (BEFORE[base + bucket * 2] + BEFORE[base + bucket * 2 + 1]) / 2;
+        const aCenter = (AFTER[base + bucket * 2] + AFTER[base + bucket * 2 + 1]) / 2;
+        values.push((bCenter - aCenter) / 32767 * scale);
+      }
+      if (values.length) {
+        values.sort(function (a, b) { return a - b; });
+        windowDiffCenter = values[Math.floor(values.length / 2)];
+      }
+    }
     ctx.beginPath();
     let started = false;
     for (let bucket = start; bucket < end; bucket += 1) {
@@ -463,7 +515,7 @@ _COMPONENT_HTML = """<!doctype html>
       const bCenter = (BEFORE[base + bucket * 2] + BEFORE[base + bucket * 2 + 1]) / 2;
       const aCenter = (AFTER[base + bucket * 2] + AFTER[base + bucket * 2 + 1]) / 2;
       const value = (bCenter - aCenter) / 32767 * scale;
-      const y = yBase - ((value - center) / diffScale) * amplitude;
+      const y = yBase - (((value - windowDiffCenter) - center) / diffScale) * amplitude;
       if (!started) { ctx.moveTo(x, y); started = true; }
       else ctx.lineTo(x, y);
     }
@@ -489,8 +541,11 @@ _COMPONENT_HTML = """<!doctype html>
       : valueScale(channel);
     const scaleLabel = state.scaleMode === "uniform" ? "统一刻度" : "逐通道自适应";
     const modeLabel = state.mode === "difference" ? "移除成分 · " : "";
-    scaleInfo.textContent = CHANNELS[channel] + " · " + modeLabel + scaleLabel +
-      " · ±" + formatMicro(denom) + " µV · 增益 " + state.gain.toFixed(2) + "×";
+    const flatLabel = IS_FLAT[channel] ? " · 平坦" : "";
+    const dcLabel = state.windowDc ? " · 窗口去直流" : "";
+    scaleInfo.textContent = CHANNELS[channel] + flatLabel + " · " + modeLabel +
+      scaleLabel + dcLabel + " · ±" + formatMicro(denom) + " µV · 增益 " +
+      state.gain.toFixed(2) + "×";
   }
 
   function formatTime(value) {
@@ -542,6 +597,15 @@ _COMPONENT_HTML = """<!doctype html>
   });
   document.getElementById("overlay-offset").addEventListener("change", function (event) {
     state.overlayOffset = event.target.checked;
+    requestDraw();
+  });
+  document.getElementById("before-dash").addEventListener("change", function (event) {
+    state.beforeDash = event.target.checked;
+    requestDraw();
+  });
+  document.getElementById("window-dc").addEventListener("change", function (event) {
+    state.windowDc = event.target.checked;
+    updateScaleInfo();
     requestDraw();
   });
   document.getElementById("window").addEventListener("change", function (event) {

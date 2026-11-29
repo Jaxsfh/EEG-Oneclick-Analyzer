@@ -28,6 +28,7 @@ def test_nfr02_no_code_full_flow(short_edf):
     assert "质量评级" in subheaders
     assert "规则化解读" in subheaders
     labels = {button.label for button in app.download_button}
-    assert {"下载 HTML 报告", "下载 PDF 报告", "下载复现包"} <= labels
+    assert {"下载 HTML 报告", "下载复现包 (.zip)"} <= labels
+    assert "下载 PDF 报告" not in labels
     assert app.progress and app.progress[-1].value == 100
     assert not any(button.label == "应用参数并重跑" for button in app.button)

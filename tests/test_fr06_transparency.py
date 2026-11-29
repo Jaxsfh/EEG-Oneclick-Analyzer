@@ -9,7 +9,7 @@ import pytest
 from streamlit.testing.v1 import AppTest
 
 from core.config import load_config
-from core.figures import comparison_display, select_channel_indices
+from core.figures import comparison_display, save_comparison, select_channel_indices
 from core.pipeline import run_pipeline
 from reading.loader import InputError
 from ui.theme import (
@@ -20,6 +20,7 @@ from ui.theme import (
 )
 from ui.view import (
     apply_param_overrides,
+    auto_drop_candidates,
     build_param_controls,
     build_view,
     erp_condition_rows,
@@ -27,6 +28,7 @@ from ui.view import (
     select_upload_entry,
     spectrum_channel_rows,
     spectrum_fit_rows,
+    with_drop_channels,
 )
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -195,6 +197,12 @@ def test_fr06_invalid_expert_param_shows_readable_error(short_edf):
     app.run()
     app.radio[0].set_value("专家")
     app.run()
+    assert any(
+        item.label == "选择要剔除的通道" for item in app.multiselect
+    )
+    assert any(
+        item.label == "自动勾选常见非脑电/辅助通道" for item in app.button
+    )
     next(
         control for control in app.number_input if control.label == "tmin (s)"
     ).set_value(1.0)
@@ -217,7 +225,7 @@ def test_fr06_streamlit_app_smoke():
 
 
 def test_fr06_streamlit_end_to_end(short_edf):
-    """审查 02 L2：上传→分析→解读→三类下载按钮端到端可跑（AppTest）。"""
+    """审查 02 L2：上传→分析→解读→两类下载按钮端到端可跑（AppTest）。"""
     app = AppTest.from_file(str(APP), default_timeout=240)
     app.run()
     app.file_uploader[0].upload(Path(short_edf).name, Path(short_edf).read_bytes())
@@ -231,13 +239,14 @@ def test_fr06_streamlit_end_to_end(short_edf):
     assert "执行步骤" in subheaders
     assert "规则化解读" in subheaders
     labels = {button.label for button in app.download_button}
-    assert {"下载 HTML 报告", "下载 PDF 报告", "下载复现包"} <= labels
+    assert {"下载 HTML 报告", "下载复现包 (.zip)"} <= labels
+    assert "下载 PDF 报告" not in labels
     assert app.progress and app.progress[-1].value == 100
     assert app.status
 
 
 def test_fr06_all_flat_streamlit_exports(make_synthetic_raw, tmp_path):
-    """审查 03 S1：全平坦输入在 UI 中不得产生未处理异常，三类下载按钮须渲染。"""
+    """审查 03 S1：全平坦输入在 UI 中不得产生未处理异常，两类下载按钮须渲染。"""
     raw = make_synthetic_raw(n_channels=8, kind="flat")
     path = tmp_path / "flat_ui.edf"
     mne.export.export_raw(path, raw, fmt="edf", overwrite=True, verbose="ERROR")
@@ -251,7 +260,8 @@ def test_fr06_all_flat_streamlit_exports(make_synthetic_raw, tmp_path):
 
     assert not app.exception
     labels = {button.label for button in app.download_button}
-    assert {"下载 HTML 报告", "下载 PDF 报告", "下载复现包"} <= labels
+    assert {"下载 HTML 报告", "下载复现包 (.zip)"} <= labels
+    assert "下载 PDF 报告" not in labels
 
 
 def test_fr06_readable_overview_and_metric_tables(ui_pipeline):
@@ -297,6 +307,42 @@ def test_fr06_upload_entry_selection_and_companion_messages(tmp_path):
     assert "eeg" in str(excinfo.value)
     with pytest.raises(InputError):
         select_upload_entry([tmp_path / "a.edf", tmp_path / "b.set"])
+
+
+def test_fr06_drop_channel_helpers():
+    channels = ["F3", "EOG1", "ECG", "Status", "Cz", "M2", "Fp1"]
+    assert auto_drop_candidates(channels) == ["EOG1", "ECG", "Status", "M2"]
+    config = with_drop_channels({"preprocess": {}}, " F3, EOG1, F3 ")
+    assert config["preprocess"]["drop_channels"] == ["F3", "EOG1"]
+
+
+def test_fr06_comparison_color_hierarchy(make_synthetic_raw, tmp_path, monkeypatch):
+    import matplotlib.axes
+
+    before = make_synthetic_raw(n_channels=8)
+    after = before.copy()
+    after._data = after._data * 0.5
+    calls = []
+    original = matplotlib.axes.Axes.plot
+    def spy(self, *args, **kwargs):
+        calls.append(dict(kwargs))
+        return original(self, *args, **kwargs)
+    monkeypatch.setattr(matplotlib.axes.Axes, "plot", spy)
+    save_comparison(before, after, "S03_notch", tmp_path, "配色层级测试")
+    assert any(
+        call.get("color") == "#64748B"
+        and call.get("linewidth") == 1.25
+        and call.get("alpha") == 0.55
+        and call.get("zorder") == 1
+        for call in calls
+    )
+    assert any(
+        call.get("color") == "#EA580C"
+        and call.get("linewidth") == 0.95
+        and call.get("alpha") == 0.95
+        and call.get("zorder") == 2
+        for call in calls
+    )
 
 
 def test_fr06_multichannel_comparison_annotation():

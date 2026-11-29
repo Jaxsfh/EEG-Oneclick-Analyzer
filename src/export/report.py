@@ -1,9 +1,8 @@
-"""FR-08 HTML 报告与 PDF 导出。
+"""FR-08 HTML 报告。
 
 规范来源：specs/05-ui-report.md 第 2 节。
-- 8 个必需章节；自包含 HTML（图片 base64）；
-- 报告数值与步骤记录交叉校验，不一致则 ReportError（不输出可疑报告）；
-- PDF 由 xhtml2pdf 渲染，缺失依赖/字体时抛 ReportError（HTML 仍可用）。
+- 8 个必需章节；自包含 HTML（图片 base64），内含打印/另存为 PDF 样式；
+- 报告数值与步骤记录交叉校验，不一致则 ReportError（不输出可疑报告）。
 """
 
 from __future__ import annotations
@@ -13,11 +12,6 @@ import hashlib
 import io
 import json
 import math
-import os
-import shutil
-import tempfile
-import threading
-from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -34,18 +28,10 @@ TEMPLATE_DIR = Path(__file__).resolve().parent / "templates"
 SEMISYNTHETIC_PATH = (
     Path(__file__).resolve().parents[2] / "outputs" / "semisynthetic_validation.json"
 )
-PDF_GLYPH_SAMPLE = "脑电报告质量评级µ²≤≥−"
-_PDF_FONT_LOCK = threading.Lock()
-
-
-@dataclass(frozen=True)
-class PdfFontSelection:
-    normal: Path
-    bold: Path
 
 
 class ReportError(RuntimeError):
-    """报告生成失败（数值不一致、PDF 不可用等）。"""
+    """报告生成失败（数值不一致等）。"""
 
 
 # --- 数值台账：每个展示数值登记来源，渲染后复核 ---
@@ -385,6 +371,11 @@ PAIR_LABELS = {
     "M-EPO-01": "epoch 保留率",
     "M-EPO-02": "拒绝原因分布",
     "n_keep": "保留 trial 数",
+    "drop_channels_requested": "用户请求剔除电极",
+    "drop_channels_applied": "实际剔除电极",
+    "drop_channels_missing": "未找到的忽略项",
+    "n_channels_before_drop": "剔除前通道数",
+    "n_dropped_channels": "剔除通道数",
 }
 
 STEP_PAIR_LABELS = {
@@ -527,6 +518,11 @@ SUMMARY_LABELS = {
     "montage_available": "电极位置",
     "is_epoched": "数据形态",
     "eog_channels": "EOG 通道",
+    "drop_channels_requested": "用户请求剔除电极",
+    "drop_channels_applied": "实际剔除电极",
+    "drop_channels_missing": "未找到的忽略项",
+    "n_channels_before_drop": "剔除前通道数",
+    "n_dropped_channels": "剔除通道数",
 }
 
 
@@ -594,7 +590,11 @@ def summary_rows(summary: dict[str, Any]) -> list[dict[str, str]]:
             text = _readable(value) or "无"
         elif key == "eog_channels":
             text = _readable(value) or "无独立 EOG"
-        elif key in ("n_channels", "n_events"):
+        elif key in (
+            "drop_channels_requested", "drop_channels_applied", "drop_channels_missing",
+        ):
+            text = "、".join(str(item) for item in value) if value else "无"
+        elif key in ("n_channels", "n_events", "n_channels_before_drop", "n_dropped_channels"):
             text = str(int(value))
         elif key in ("sfreq", "duration_s", "effective_duration_s"):
             text = f"{float(value):.1f}"
@@ -664,6 +664,20 @@ def _build_context(result: Any, config: dict[str, Any], interpretations: list[An
         },
         {"label": "随机种子", "value": ledger.add(get(config, "meta.seed"), "config.meta.seed", "int")},
     ]
+    drop_requested = list(meta.get("drop_channels_requested") or [])
+    drop_applied = list(meta.get("drop_channels_applied") or [])
+    drop_missing = list(meta.get("drop_channels_missing") or [])
+    preprocess_drop = None
+    if drop_requested:
+        drop_text = "、".join(drop_applied) or "无"
+        if drop_missing:
+            drop_text += "；未找到：" + "、".join(drop_missing)
+        overview.insert(4, {"label": "用户手动剔除电极", "value": drop_text})
+        preprocess_drop = [
+            {"item": "请求剔除", "value": "、".join(drop_requested)},
+            {"item": "实际剔除", "value": "、".join(drop_applied) or "无"},
+            {"item": "未找到的忽略项", "value": "、".join(drop_missing) or "无"},
+        ]
 
     raw_screen_flat = summary.get("raw_screen_flat_channels")
     raw_screen_noisy = summary.get("raw_screen_noisy_channels")
@@ -741,6 +755,13 @@ def _build_context(result: Any, config: dict[str, Any], interpretations: list[An
             "value": str(get(result.config_snapshot, "spectrum.spectral_param.backend")),
         },
     ]
+    drop_config = list(
+        result.config_snapshot.get("preprocess", {}).get("drop_channels", []) or []
+    )
+    if drop_config:
+        config_summary.insert(
+            0, {"label": "用户剔除电极（配置）", "value": "、".join(map(str, drop_config))}
+        )
 
     metric_rows = []
     for row in table:
@@ -1062,6 +1083,7 @@ def _build_context(result: Any, config: dict[str, Any], interpretations: list[An
         "config_summary": config_summary,
         "metrics": metric_rows,
         "preprocess": preprocess_rows,
+        "preprocess_drop": preprocess_drop,
         "bad_calibers": bad_calibers,
         "spectrum": {
             "band_rows": band_rows,
@@ -1202,172 +1224,4 @@ def write_report(bundle: ReportBundle, html_path: str | Path) -> Path:
     path = Path(html_path)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(bundle.html, encoding="utf-8")
-    return path
-
-
-def _font_pairs() -> list[tuple[Path, Path]]:
-    windows_fonts = None
-    font_root = os.environ.get("WINDIR") or os.environ.get("SystemRoot")
-    if font_root:
-        windows_fonts = Path(font_root) / "Fonts"
-    pairs: list[tuple[Path, Path]] = []
-    if windows_fonts is not None:
-        pairs.extend([
-            (windows_fonts / "msyh.ttc", windows_fonts / "msyhbd.ttc"),
-            (windows_fonts / "simhei.ttf", windows_fonts / "simhei.ttf"),
-            (windows_fonts / "Deng.ttf", windows_fonts / "Dengb.ttf"),
-            (windows_fonts / "simsun.ttc", windows_fonts / "simsunb.ttf"),
-        ])
-    pairs.extend([
-        (
-            Path("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"),
-            Path("/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc"),
-        ),
-        (
-            Path("/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc"),
-            Path("/usr/share/fonts/truetype/noto/NotoSansCJK-Bold.ttc"),
-        ),
-        (
-            Path("/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc"),
-            Path("/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc"),
-        ),
-        (
-            Path("/usr/share/fonts/truetype/wqy/wqy-microhei.ttc"),
-            Path("/usr/share/fonts/truetype/wqy/wqy-microhei.ttc"),
-        ),
-        (
-            Path("/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf"),
-            Path("/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf"),
-        ),
-    ])
-    unique: list[tuple[Path, Path]] = []
-    seen: set[Path] = set()
-    for normal, bold in pairs:
-        try:
-            key = normal.resolve()
-        except OSError:
-            key = normal
-        if key in seen:
-            continue
-        seen.add(key)
-        unique.append((normal, bold))
-    return unique
-
-
-def _font_supports(path: Path) -> bool:
-    if not path.is_file():
-        return False
-    try:
-        from fontTools.ttLib import TTFont
-
-        font = TTFont(str(path), fontNumber=0, lazy=True)
-    except Exception:
-        return False
-    try:
-        cmap: set[int] = set()
-        for table in font["cmap"].tables:
-            cmap.update(table.cmap)
-        return all(ord(char) in cmap for char in PDF_GLYPH_SAMPLE)
-    finally:
-        font.close()
-
-
-def resolve_pdf_fonts() -> PdfFontSelection:
-    """选择同时覆盖中文与 µ²≤≥− 的系统 CJK 字体；无独立粗体时复用常规体。"""
-    for normal, bold in _font_pairs():
-        if not _font_supports(normal):
-            continue
-        if not _font_supports(bold):
-            bold = normal
-        return PdfFontSelection(normal=normal.resolve(), bold=bold.resolve())
-    raise ReportError(
-        "PDF 不可用：未找到覆盖中文和 µ²≤≥− 的 CJK 字体。"
-        "Windows 请确认微软雅黑或黑体可用；Linux 请安装 fonts-noto-cjk。"
-    )
-
-
-@contextmanager
-def _xhtml2pdf_use_closed_fonts(font_paths: set[Path]):
-    # xhtml2pdf 0.2.17 将字体写入未关闭的临时文件，Windows 下 ReportLab 重开失败。
-    from xhtml2pdf.files import pisaFileObject
-
-    known = {path.resolve(): path for path in font_paths}
-    original = pisaFileObject.getNamedFile
-
-    def get_named_file(self):
-        try:
-            candidate = Path(str(self.uri)).resolve()
-        except (OSError, ValueError):
-            candidate = None
-        if candidate in known:
-            return str(known[candidate])
-        return original(self)
-
-    pisaFileObject.getNamedFile = get_named_file
-    try:
-        yield
-    finally:
-        pisaFileObject.getNamedFile = original
-
-
-def _with_pdf_font_css(html: str, normal: Path, bold: Path) -> str:
-    style = (
-        "<style>"
-        "@font-face { font-family: 'EEGCJK'; "
-        f"src: url('{normal.as_posix()}'); font-weight: normal; }}"
-        "@font-face { font-family: 'EEGCJK'; "
-        f"src: url('{bold.as_posix()}'); font-weight: bold; }}"
-        "body, div, p, li, td, th, h1, h2, h3, h4, span, strong, em, "
-        "summary, table { font-family: 'EEGCJK'; }"
-        "h1, h2, h3, h4, th, strong, summary { font-weight: bold; }"
-        ".web-only { display: none !important; }"
-        "table { width: 100% !important; table-layout: fixed !important; "
-        "border-collapse: collapse; font-size: 8.8pt; }"
-        "th, td { padding: 3px 4px; vertical-align: top; line-height: 1.35; "
-        "word-wrap: break-word; overflow-wrap: anywhere; word-break: break-all; }"
-        "thead { display: table-header-group; }"
-        "tr { page-break-inside: avoid; break-inside: avoid; }"
-        "img { page-break-inside: avoid; }"
-        "</style>"
-    )
-    # xhtml2pdf 的 repeat=1 会把首行作为跨页重复表头；浏览器忽略该扩展属性。
-    html = html.replace("<table", '<table repeat="1"')
-    if "</head>" in html:
-        return html.replace("</head>", f"{style}</head>", 1)
-    return f"{style}{html}"
-
-
-def export_pdf(html: str, pdf_path: str | Path) -> Path:
-    try:
-        from xhtml2pdf import pisa
-    except ImportError as exc:
-        raise ReportError("PDF 不可用：缺少 xhtml2pdf 依赖。") from exc
-    fonts = resolve_pdf_fonts()
-    path = Path(pdf_path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        with _PDF_FONT_LOCK:
-            with tempfile.TemporaryDirectory(prefix="eeg_pdf_fonts_") as temp_dir:
-                normal = Path(temp_dir) / f"cjk-normal{fonts.normal.suffix.lower()}"
-                bold = Path(temp_dir) / f"cjk-bold{fonts.bold.suffix.lower()}"
-                shutil.copyfile(fonts.normal, normal)
-                if fonts.bold == fonts.normal:
-                    bold = normal
-                else:
-                    shutil.copyfile(fonts.bold, bold)
-                styled = _with_pdf_font_css(html, normal, bold)
-                with _xhtml2pdf_use_closed_fonts({normal, bold}):
-                    with path.open("wb") as handle:
-                        status = pisa.CreatePDF(
-                            io.StringIO(styled), dest=handle, encoding="utf-8"
-                        )
-    except ReportError:
-        path.unlink(missing_ok=True)
-        raise
-    except Exception as exc:
-        path.unlink(missing_ok=True)
-        raise ReportError(f"PDF 渲染失败：{exc}") from exc
-    if status.err:
-        path.unlink(missing_ok=True)
-        raise ReportError(f"PDF 渲染失败：{status.err}")
     return path

@@ -18,10 +18,8 @@ from core.config import load_config
 from core.figures import select_channel_indices
 from core.pipeline import capture_step_raws, run_pipeline
 from export.report import (
-    ReportError,
     build_report,
     display_pairs,
-    export_pdf,
     metric_table_rows,
     summary_rows,
     write_report,
@@ -29,13 +27,14 @@ from export.report import (
 from export.repro import build_bundle
 from interpret.engine import interpret
 from preprocess.filters import ParamError
-from reading.loader import InputError
+from reading.loader import InputError, parse_drop_channels, read_channel_names
 from ui.interactive_eeg import build_payload, component_html
 from ui.lightbox import LIGHTBOX_HTML
 from ui.theme import BACKGROUND_PATH, background_data_uri, build_theme_css
 from ui.view import (
     UPLOAD_TYPES,
     apply_param_overrides,
+    auto_drop_candidates,
     build_param_controls,
     build_view,
     erp_condition_rows,
@@ -46,6 +45,7 @@ from ui.view import (
     spectrum_band_rows,
     spectrum_channel_rows,
     spectrum_fit_rows,
+    with_drop_channels,
 )
 
 st.set_page_config(page_title="EEG 一键分析助手", layout="wide")
@@ -118,7 +118,7 @@ def _render_sidebar() -> tuple[bool, float, float]:
             """,
             unsafe_allow_html=True,
         )
-        st.caption("v1.1.0 · 本地临时目录处理")
+        st.caption("v1.2 · 本地临时目录处理")
     return bool(show_background), float(card_alpha), float(scrim_alpha)
 
 
@@ -207,6 +207,93 @@ def _uploaded_files(*values) -> list:
 
 def _save_uploads(files: list, directory: Path) -> list[Path]:
     return [_save_upload(uploaded, directory) for uploaded in files]
+
+
+def _header_channels(files: list, config: dict) -> list[str]:
+    """轻量缓存：仅读文件头获取通道名；失败返回空列表供手动输入回退。"""
+    if not files:
+        return []
+    signature = tuple(sorted(
+        (uploaded.name, int(getattr(uploaded, "size", 0) or 0))
+        for uploaded in files
+    ))
+    cache = st.session_state.setdefault("header_channels_cache", {})
+    if signature in cache:
+        return list(cache[signature])
+    try:
+        with tempfile.TemporaryDirectory(prefix="eeg_header_") as tmp:
+            paths = _save_uploads(files, Path(tmp))
+            main_path = select_upload_entry(paths)
+            names = read_channel_names(main_path, config)
+    except Exception:
+        names = []
+    if len(cache) >= 8:
+        cache.clear()
+    cache[signature] = list(names)
+    return list(names)
+
+
+def _render_drop_channels(config: dict, files: list, channels: list[str]) -> list[str]:
+    """专家模式剔除电极：multiselect + 自动辅助通道 + 手动输入兜底。"""
+    current = parse_drop_channels(
+        config.get("preprocess", {}).get("drop_channels", [])
+    )
+    options = sorted(channels)
+    signature = tuple(sorted(
+        (uploaded.name, int(getattr(uploaded, "size", 0) or 0))
+        for uploaded in files
+    ))
+    if st.session_state.get("drop_channels_signature") != signature:
+        st.session_state["drop_channels_signature"] = signature
+        st.session_state["drop_channels_multiselect"] = [
+            channel for channel in current if channel in options
+        ]
+        st.session_state["drop_channels_manual"] = ", ".join(
+            channel for channel in current if channel not in options
+        )
+    with st.expander("剔除无用电极（可选）", expanded=False):
+        if options:
+            st.caption(
+                f"已读取当前文件 {len(options)} 个通道；可直接搜索勾选，"
+                "自动按钮仅匹配实际存在的辅助通道。"
+            )
+            if st.button(
+                "自动勾选常见非脑电/辅助通道",
+                key="drop_channels_auto_button",
+            ):
+                automatic = auto_drop_candidates(options)
+                selected_now = st.session_state.get("drop_channels_multiselect", [])
+                st.session_state["drop_channels_multiselect"] = [
+                    channel for channel in options
+                    if channel in set(selected_now) | set(automatic)
+                ]
+                st.rerun()
+            selected = st.multiselect(
+                "选择要剔除的通道",
+                options=options,
+                key="drop_channels_multiselect",
+            )
+        else:
+            selected = []
+            st.caption(
+                "未能读取通道头，请在下方手动输入。"
+                if files else "上传文件后可读取通道名。"
+            )
+        manual = st.text_input(
+            "或手动输入通道名（逗号分隔，可选）",
+            key="drop_channels_manual",
+        )
+        merged: list[str] = []
+        seen: set[str] = set()
+        for channel in [*selected, *parse_drop_channels(manual)]:
+            key = channel.casefold()
+            if channel and key not in seen:
+                seen.add(key)
+                merged.append(channel)
+        if merged:
+            st.caption("将剔除：" + "、".join(merged))
+        st.caption("剔除在 S01 读取后、S02 体检前执行；未找到的名称会安全忽略并记录。")
+    return merged
 
 
 def _run(path: Path, config: dict):
@@ -519,7 +606,7 @@ def main() -> None:
         '<p class="eeg-hero-sub">'
         "上传 EDF / SET 等脑电文件，一键完成预处理、频谱与 ERP 分析，"
         "导出带解读的报告和可复现包。全程在本机临时目录处理，"
-        '<span class="eeg-version-chip">v1.1.0 · S01–S17 审计链</span>'
+        '<span class="eeg-version-chip">v1.2 · S01–S17 审计链</span>'
         "</p>",
         unsafe_allow_html=True,
     )
@@ -544,7 +631,8 @@ def main() -> None:
         )
         st.caption(
             "多文件规则：.set 需同时选择同名 .fdt；BrainVision 需同时选择 "
-            ".vhdr + .eeg（可选 .vmrk）；单传 .eeg/.fdt/.vmrk 会提示补传。"
+            ".vhdr + .eeg（可选 .vmrk）；Neuracle/博睿康需同时选择 "
+            "data.bdf + evt.bdf；单传 .eeg/.fdt/.vmrk/evt.bdf 会提示补传。"
         )
         companion = st.file_uploader(
             "补充配套文件（可选，可多选）",
@@ -553,6 +641,9 @@ def main() -> None:
         )
 
         config = st.session_state.get("config") or load_config()
+        drop_selected = parse_drop_channels(
+            config.get("preprocess", {}).get("drop_channels", [])
+        )
 
         if mode == "expert":
             controls = build_param_controls(config, mode)
@@ -563,9 +654,13 @@ def main() -> None:
                     for control in controls:
                         if control["group"] == group_name:
                             overrides[control["key"]] = _render_control(control)
+            header_files = _uploaded_files(uploaded, companion)
+            header_channels = _header_channels(header_files, config)
+            drop_selected = _render_drop_channels(config, header_files, header_channels)
             if st.button("应用参数并重跑"):
                 try:
                     new_config = apply_param_overrides(config, overrides)
+                    new_config = with_drop_channels(new_config, drop_selected)
                     if "input_path" in st.session_state:
                         new_result = _run_with_status(
                             Path(st.session_state["input_path"]), new_config
@@ -591,9 +686,10 @@ def main() -> None:
                     directory = _workdir()
                     paths = _save_uploads(files, directory)
                     path = select_upload_entry(paths)
+                    run_config = with_drop_channels(config, drop_selected)
                     st.session_state["input_path"] = str(path)
-                    st.session_state["config"] = config
-                    st.session_state["result"] = _run_with_status(path, config)
+                    st.session_state["config"] = run_config
+                    st.session_state["result"] = _run_with_status(path, run_config)
                 except Exception as exc:  # 可读提示，不泄露 traceback
                     _show_error(exc)
 
@@ -701,51 +797,32 @@ def main() -> None:
 
     with tabs[5]:
         st.subheader("导出")
-        st.caption("三个文件均由本次运行结果生成；HTML 自包含，PDF 已嵌入中文字体。")
+        st.caption("两个文件均由本次运行结果生成；HTML 自包含，可直接打印或另存为 PDF。")
         for error in export_errors:
             st.error(error)
         if report_bundle is not None:
             html_path = write_report(report_bundle, _workdir() / "report.html")
-            export_columns = st.columns(3)
+            export_columns = st.columns(2)
             with export_columns[0]:
                 st.markdown(
                     '<div class="eeg-export-note"><strong>HTML 报告</strong><br>'
-                    "单文件分发，保留全部章节、图片与本地灯箱。</div>",
+                    "单文件分发，保留全部章节、图片与本地灯箱；可从顶部按钮打印/另存为 PDF。</div>",
                     unsafe_allow_html=True,
                 )
                 st.download_button(
                     "下载 HTML 报告", html_path.read_bytes(),
                     file_name="eeg_report.html", mime="text/html",
-                    width="stretch",
+                    width="stretch", type="primary",
                 )
             with export_columns[1]:
-                st.markdown(
-                    '<div class="eeg-export-note"><strong>PDF 报告</strong><br>'
-                    '<span class="eeg-version-chip">推荐 · 打印/传阅</span></div>',
-                    unsafe_allow_html=True,
-                )
-                try:
-                    pdf_path = export_pdf(
-                        report_bundle.html, _workdir() / "report.pdf"
-                    )
-                    st.download_button(
-                        "下载 PDF 报告", pdf_path.read_bytes(),
-                        file_name="eeg_report.pdf", mime="application/pdf",
-                        width="stretch", type="primary",
-                    )
-                except ReportError as exc:
-                    st.info(str(exc))
-                except Exception as exc:
-                    _show_error(exc)
-            with export_columns[2]:
                 if repro_bundle is not None:
                     st.markdown(
-                        '<div class="eeg-export-note"><strong>复现包</strong><br>'
+                        '<div class="eeg-export-note"><strong>复现包 (.zip)</strong><br>'
                         "配置、环境、哈希、获取脚本与复现脚本。</div>",
                         unsafe_allow_html=True,
                     )
                     st.download_button(
-                        "下载复现包", repro_bundle.path.read_bytes(),
+                        "下载复现包 (.zip)", repro_bundle.path.read_bytes(),
                         file_name="repro_bundle.zip", mime="application/zip",
                         width="stretch",
                     )
@@ -755,6 +832,10 @@ def main() -> None:
                         "请查看上方错误提示。</div>",
                         unsafe_allow_html=True,
                     )
+            st.caption(
+                "如需 PDF，打开 HTML 报告后点击顶部「打印 / 另存为 PDF」按钮，"
+                "或在浏览器中按 Ctrl+P 选择另存为 PDF。"
+            )
 
 
 main()

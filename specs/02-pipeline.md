@@ -1,6 +1,6 @@
 # 02 预处理与分析流水线规范
 
-版本 v2.23 ｜ 日期 2026-11-28 ｜ 来源：计划书 v0.2 第 5 节 ｜ 覆盖：FR-01, FR-02, FR-03, FR-04, FR-05, FR-11, NFR-03, NFR-04
+版本 v2.24 ｜ 日期 2026-11-29 ｜ 来源：计划书 v0.2 第 5 节 ｜ 覆盖：FR-01, FR-02, FR-03, FR-04, FR-05, FR-06, FR-11, NFR-03, NFR-04
 
 **除明确注明已校准者外，数值参数均为占位值，未经测试数据校准。** 机器可读实例见 `config/default.yaml`，两者必须一致；改参数先改本文件再改 YAML 再改代码。逐项校准状态见 03-validation.md 第 3 节登记表。
 
@@ -121,7 +121,17 @@ S01_read → S02_healthcheck → S03_notch → S04_bandpass → S05_bads_detect
 - 全部读取异常必须捕获并转为可读消息，界面不得出现 traceback。
 - 路径含中文/空格必须正常工作（本项目路径即含中文）。
 
-### 1.6 边界与降级
+### 1.6 用户剔除无用电极（2026-11-29 新增）
+
+- 配置键 `preprocess.drop_channels`，默认 `[]`；可为空列表、通道名列表，或 UI 手动输入的逗号分隔字符串。空列表必须与既有行为完全一致。
+- 在读取完成、做 EOG 识别/通道名规范化/montage/事件解析之前，对 Raw 或 Epochs 调用 `drop_channels`；因此实际剔除项按输入文件原始通道名匹配，支持大小写不敏感回退。
+- 不在数据中的名称安全忽略，并在 S01 `params.drop_channels_missing`、`metrics_after` 与中文 `reason` 中列明；不得静默丢弃配置。
+- 剔除后剩余 EEG 通道（`mne.pick_types(..., eeg=True)`）少于 2 个时抛中文 `ParamError`，提示减少剔除项并至少保留 2 个 EEG 通道。
+- S01 必须记录 `drop_channels_requested`、`drop_channels_applied`、`drop_channels_missing`、剔除前后通道数与剔除数量；报告概览、预处理摘要和配置快照均显示实际剔除项与忽略项。
+- 剔除后的通道集合用于 S02 体检与后续全部步骤；复现包 `config.yaml` 必须包含 `preprocess.drop_channels`，manifest 的 S01 记录必须保留同样信息。
+- 已分段输入同样在 S01 执行剔除；之后仍按 §3.8 跳过 S03–S11。
+
+### 1.7 边界与降级
 
 见 01-requirements.md FR-01 / FR-11 边界清单。不支持格式的消息必须列出当前支持的扩展名。
 
@@ -316,7 +326,7 @@ UI 专家模式须给 `number_input` 设置合理 min/max（与上表一致）�
 
 ## 6. 配置 schema（`config/default.yaml`）
 
-顶层键：`meta`（config_version, seed）、`io`、`performance`（NFR-01 验收上限）、`healthcheck`、`preprocess`（notch / bandpass / bads / rereference / ica / epoch）、`spectrum`（bands, `spectral_param`）、`erp`、`metrics`（阈值表）、`interpret`、`dl`、`repro`。
+顶层键：`meta`（config_version, seed）、`io`、`performance`（NFR-01 验收上限）、`healthcheck`、`preprocess`（drop_channels / notch / bandpass / bads / rereference / ica / epoch）、`spectrum`（bands, `spectral_param`）、`erp`、`metrics`（阈值表）、`interpret`、`dl`、`repro`。
 
 约束：
 - 代码中不得出现魔法数字；所有阈值从配置读取（P2）。
@@ -428,6 +438,7 @@ UI 专家模式须给 `number_input` 设置合理 min/max（与上表一致）�
 | 2026-11-27 | v2.15 | 审查 02 批次 5（L3）：头部版本号由 v2.13 同步到当前变更记录版本 v2.15（v2.14 内容变更见上一条） | 文档状态漂移清理；无规范内容变更 | 仅头部版本号；无阈值/代码变更 |
 | 2026-11-27 | v2.16 | 审查 02 复核 M2/M12：§0 增加 StepRecord 深拷贝快照约束（切断与 analysis 的共享引用）；§2 登记已分段 M-HC-04 报告注记的回归测试名 | 复核发现原地篡改 analysis 会同步改写来源记录，交叉校验失效；规范注记未落地且无测试 | §0、§2；**无阈值/算法变更** |
 | 2026-11-27 | v2.17 | 阶段 4：§6 顶层配置补 `performance.max_runtime_s`（NFR-01 验收上限，实测约 13.3 s（两轮 13.33 / 13.81 s），上限 120 s） | 性能阈值从测试硬编码移入配置，避免魔法数字 | §6、config；无算法/阈值取值变更 |
+| 2026-11-29 | v2.24 | §1.6 新增用户剔除无用电极：`preprocess.drop_channels`、Raw/Epochs 读取后剔除、缺失项安全忽略、少于 2 个 EEG 报 `ParamError`、S01/报告/复现包记录；§6 配置 schema 同步 | 用户要求在专家模式剔除无用电极并贯通全流水线与复现包 | §1.6、§6、config；**默认空列表行为不变，250 µV/算法/历史数值未改** |
 | 2026-11-28 | v2.18 | 审查 03 批次 1（M4/S1）：§4 明确零功率/全平坦时相对功率标不可用、S12 degraded、报告显示「不可用」；§0 明确报告生成异常统一转 `ReportError` | 审查 03 S1/M4 实测：平坦/全坏/全拒时解读引用不存在频段路径，报告与 UI 崩溃；零功率被静默填 0.0% | §0、§4；**无阈值/算法变更** |
 | 2026-11-28 | v2.19 | 审查 03 S1 单通道全平坦补丁：§5 明确无可用 EEG 通道时 ERP 分半信度/SME 返回 None，不崩溃 | 单通道全平坦输入在 `get_data(picks="eeg")` 抛 ValueError，阻断报告 | §5；无阈值/算法变更 |
 | 2026-11-28 | v2.20 | §3.6 新增同采样点重复事件规则：默认 `event_repeated="drop"`，保留首个、丢弃后续；`n_repeated_events`/`n_repeated_event_samples`/`repeated_event_labels` 检测字段，drop 时写 `n_repeated_events_dropped` 并在 S11 reason/status 显式说明；merge/error 行为与空 event_id 安全过滤；§3.9 补齐合法值校验 | 用户真实上传数据时 MNE 抛 `Event time samples were not unique`，阻断分段；不得静默丢弃或把原生异常抛给界面 | §3.6、§3.9、config、UI 专家控件、S11 记录与报告标签；**不修改 250 µV 校准值或历史验证数值** |

@@ -51,6 +51,19 @@ class PipelineResult:
         }
 
 
+def _attach_drop_summary(summary: dict[str, Any], meta: dict[str, Any]) -> dict[str, Any]:
+    if "drop_channels_requested" not in meta:
+        return summary
+    return {
+        **summary,
+        "drop_channels_requested": list(meta["drop_channels_requested"]),
+        "drop_channels_applied": list(meta["drop_channels_applied"]),
+        "drop_channels_missing": list(meta["drop_channels_missing"]),
+        "n_channels_before_drop": int(meta["n_channels_before_drop"]),
+        "n_dropped_channels": int(meta["n_dropped_channels"]),
+    }
+
+
 def run_pipeline(
     path: str | Path,
     config: dict[str, Any] | None = None,
@@ -71,6 +84,7 @@ def run_pipeline(
             ),
         }
         summary, hc_record = _summarize_epoched(raw, meta, frozen)
+        summary = _attach_drop_summary(summary, meta)
         records.append(hc_record)
         records.extend(_skipped_chain_for_epoched(raw, frozen))
         analysis_records, analysis = _run_analysis(
@@ -81,6 +95,7 @@ def run_pipeline(
     meta = {**meta, "preprocess_quality_assessable": True, "epoched_limitation_note": None}
 
     summary, hc_record = run_healthcheck(raw, meta, frozen, order=2)
+    summary = _attach_drop_summary(summary, meta)
     records.append(hc_record)
 
     original = raw.copy()

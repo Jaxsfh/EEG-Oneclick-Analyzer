@@ -1,6 +1,6 @@
 # 任务清单
 
-版本 v1.22 ｜ 日期 2026-11-29 ｜ 来源：计划书 v0.2 第 7 节 ｜ 规则：每完成一项立即更新；实现必须引用需求编号。
+版本 v1.25 ｜ 日期 2026-11-29 ｜ 来源：计划书 v0.2 第 7 节 ｜ 规则：每完成一项立即更新；实现必须引用需求编号。
 
 勾选含义：`[x]` = 已完成**且已实际验证**；`[ ]` = 未完成。未运行验证的不得勾选。
 详细映射见 `specs/traceability.md`；待决问题见 `specs/open-issues.md`。
@@ -140,7 +140,7 @@
 ## 阶段 4：联调、对照、一致性检查（FR-11, NFR-01~04）
 
 完成标准：验收清单全部通过。
-**状态：v1.1.0（阶段 0–4 封版后维护版，2026-11-29 发布），可作为纯软件 EEG 一键分析工具交付使用；阶段 5（FR-12 并列对照 / FR-13 深度学习去噪）按可选规划暂缓。2026-11-29 封版后维护回归 310 passed, 0 failed, 0 skipped。**
+**状态：v1.2（阶段 0–4 封版后维护版，2026-11-29 发布），可作为纯软件 EEG 一键分析工具交付使用；阶段 5（FR-12 并列对照 / FR-13 深度学习去噪）按可选规划暂缓。2026-11-29 全量回归 320 passed, 0 failed, 0 skipped。**
 **前置条件**：OI-17（参考结果对照方案）裁决。
 
 - [x] FR-11 `src/reading/`：大小上限、损坏/空文件、非 ASCII 路径、格式不支持的可读提示；UI 损坏文件无 traceback（19 项测试；200 MB 仍为占位 OI-13；读取超时未实现）
@@ -207,3 +207,6 @@
 
 | 2026-11-29 | v1.21 | PDF 排版修复：固定表格列宽/换行/跨页重复表头、PSD 去重、web-only 隐藏、图片保存 pad_inches、静态波形逐通道去直流与稳健缩放；交互波形增加 5 模式、0.10–256× 增益、差值/双轨、统一刻度、泳道裁剪；背景 center bottom、18vh 留白与卡片/遮罩不透明度滑块；FR-06 27 项；全量 310 passed（316.10 s），非慢速 306/4 deselected（281.48 s），NFR-01 13.26 s，数据校验 ALL OK | 用户手动测试 PDF 表格/PSD/裁切、交互波形可读性和背景遮挡问题 | `src/export/`、`src/core/figures.py`、`src/ui/`、tests/specs、README；**250 µV/算法/历史验证数值未变** |
 | 2026-11-29 | v1.22 | v1.1.0 发布：同步远端 README 提交，版本号统一为 1.1.0；重新生成 demo 与 v1.1.0 试用包；清理数据清单本机绝对路径；Git 标签 v1.1.0；全量 310 passed（315.53 s） | 用户要求同步 Git 并发布 v1.1 | `pyproject.toml`、`src/ui/app.py`、README、tasks、traceability、specs 头部、`tests/test_fr10_repro.py`、`dist/`；**250 µV、核心算法与历史验证数值未变** |
+| 2026-11-29 | v1.23 | Neuracle 双 BDF 与 HTML 打印：`data.bdf`+`evt.bdf` 配对、`meas_date` 校准、S01 记录事件文件/条数/偏移、复现包登记 `evt.bdf` 伴随；移除后端 PDF，HTML 加打印按钮/`@media print`；FR-01 24+5、FR-08 21、FR-11 34；非慢速 309/4 deselected（229.81 s），全量 313 passed（264.42 s），NFR-01 14.24 s，文档 6，数据 ALL OK | 用户要求支持博睿康双 BDF 并移除排版不可靠的后端 PDF | `src/reading/`、`src/ui/`、`src/export/`、tests/specs/README/指南、demo；**250 µV/算法/历史验证数值未变** |
+| 2026-11-29 | v1.24 | 专家剔除无用电极与交互修复：`preprocess.drop_channels` 读取后/S02 前剔除、缺失忽略、<2 EEG 报 ParamError、S01/报告/复现包记录；专家读头 multiselect/自动辅助通道/手动输入；交互波形 12×MAD 稳健量化、`is_flat`、窗口去直流、统一刻度中位数、处理前虚线/配色；静态前后 `#64748B`/`#EA580C`；FR-01 28+5、FR-06 30；全量 320 passed（278.30 s），非慢速 316/4 deselected（248.50 s），NFR-01 14.32 s，文档 7，数据 ALL OK | 用户要求剔除电极、优化前后配色并修复增益对部分通道无效 | `src/reading/`、`src/core/pipeline.py`（仅汇总透传）、`src/export/`、`src/ui/`、`src/core/figures.py`、config、tests/specs/README/指南；**默认空剔除、250 µV/算法/历史数值未变** |
+| 2026-11-29 | v1.25 | v1.2 发布收尾：pyproject 1.2.0、界面/文档 v1.2；显式取消 `OPENBLAS_NUM_THREADS` 回归：非慢速 316/4 deselected（248.50 s）、NFR-01 14.32 s、文档 6、数据 ALL OK；重建 v1.2 试用包并推送 GitHub 标签 | 用户要求 v1.2 收尾校验、试用版重打包与 GitHub 发布 | README、guide、pyproject、app、tests、tasks、traceability、dist/；**250 µV/算法/历史数值未变** |

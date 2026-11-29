@@ -15,7 +15,8 @@ from pathlib import Path
 from typing import Any
 
 from core.config import get
-from reading.loader import InputError
+from reading.companions import is_neuracle_event_filename
+from reading.loader import InputError, parse_drop_channels
 
 SPECTRUM_BANDS = ("delta", "theta", "alpha", "beta", "gamma")
 UPLOAD_TYPES = (
@@ -25,9 +26,26 @@ _PRIMARY_SUFFIXES = (".vhdr", ".set", ".edf", ".bdf", ".gdf", ".fif", ".cnt")
 
 
 def select_upload_entry(paths: list[Path]) -> Path:
-    """从一批上传文件识别唯一主入口，并校验 BrainVision/EEGLAB 配套文件提示。"""
+    """从一批上传文件识别唯一主入口，并校验 BrainVision/EEGLAB/Neuracle 配套提示。"""
     files = [Path(path) for path in paths]
-    primaries = [path for path in files if path.suffix.lower() in _PRIMARY_SUFFIXES]
+    bdf_files = [path for path in files if path.suffix.lower() == ".bdf"]
+    event_bdfs = [
+        path for path in bdf_files if is_neuracle_event_filename(path.name)
+    ]
+    primaries = [
+        path for path in files
+        if path.suffix.lower() in _PRIMARY_SUFFIXES
+        and not (
+            path.suffix.lower() == ".bdf"
+            and is_neuracle_event_filename(path.name)
+        )
+    ]
+    if not primaries and event_bdfs:
+        event = event_bdfs[0]
+        raise InputError(
+            f"检测到事件文件 {event.name}，请同时选中对应的脑电数据文件"
+            "（如 data.bdf）一起上传。"
+        )
     if len(primaries) > 1:
         names = "、".join(path.name for path in primaries)
         raise InputError(
@@ -56,6 +74,29 @@ def select_upload_entry(paths: list[Path]) -> Path:
     raise InputError(
         "未找到可分析的主文件。请上传 EDF、BDF、SET、BrainVision（.vhdr）、FIF、GDF 或 CNT 文件。"
     )
+
+
+AUTO_DROP_TOKENS = (
+    "ECG", "EKG", "EOG", "HEO", "HEOR", "HEOL", "VEO", "VEOU", "VEOL",
+    "EMG", "M1", "M2", "A1", "A2", "CB1", "CB2", "STATUS", "STI",
+)
+
+
+def auto_drop_candidates(channels: list[str]) -> list[str]:
+    """返回当前文件中匹配常见非脑电/辅助通道命名的通道，保持原顺序。"""
+    candidates = []
+    for channel in channels:
+        upper = channel.upper().replace(" ", "")
+        if any(upper == token or upper.startswith(token) for token in AUTO_DROP_TOKENS):
+            candidates.append(channel)
+    return candidates
+
+
+def with_drop_channels(config: dict[str, Any], channels: Any) -> dict[str, Any]:
+    """写入 preprocess.drop_channels 的配置副本，供分析/重跑/复现快照使用。"""
+    updated = deepcopy(config)
+    updated.setdefault("preprocess", {})["drop_channels"] = parse_drop_channels(channels)
+    return updated
 
 
 def _finite(value: Any) -> float | None:

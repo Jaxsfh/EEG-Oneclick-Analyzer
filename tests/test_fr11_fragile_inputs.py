@@ -23,7 +23,7 @@ from export.repro import build_bundle
 from interpret.engine import interpret
 from preprocess.filters import ParamError
 from reading.loader import InputError, load
-from ui.view import build_view
+from ui.view import build_view, select_upload_entry
 
 pytestmark = pytest.mark.requires_data
 APP = Path(__file__).resolve().parents[1] / "src" / "ui" / "app.py"
@@ -130,6 +130,20 @@ def test_fr11_isolated_companion_files(tmp_path, default_config):
         with pytest.raises(InputError) as excinfo:
             load(path, default_config)
         assert "不能单独读取" in str(excinfo.value)
+
+
+def test_fr11_neuracle_evt_bdf_only_readable_error(tmp_path, default_config):
+    event = tmp_path / "evt.bdf"
+    event.write_bytes(b"event-only placeholder")
+    with pytest.raises(InputError) as excinfo:
+        load(event, default_config)
+    message = str(excinfo.value)
+    assert "检测到事件文件 evt.bdf" in message
+    assert "data.bdf" in message
+
+    with pytest.raises(InputError) as excinfo:
+        select_upload_entry([event])
+    assert "检测到事件文件 evt.bdf" in str(excinfo.value)
 
 
 def test_fr11_nonterminal_status_bad_full_flow(

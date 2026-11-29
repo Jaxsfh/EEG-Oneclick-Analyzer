@@ -132,11 +132,13 @@ def save_comparison(
         after_label = "处理后" if row == 0 else None
         axes[0].plot(
             times[window_indices], centered_b[row] / robust_scale[row] + offsets[row],
-            linewidth=0.5, color="#4a7ebb", label=before_label,
+            linewidth=1.25, color="#64748B", alpha=0.55,
+            label=before_label, zorder=1,
         )
         axes[0].plot(
             times[window_indices], centered_a[row] / robust_scale[row] + offsets[row],
-            linewidth=0.5, color="#e67e22", alpha=0.7, label=after_label,
+            linewidth=0.95, color="#EA580C", alpha=0.95,
+            label=after_label, zorder=2,
         )
     axes[0].set_yticks(offsets)
     axes[0].set_yticklabels(selected_names, fontsize=7)
@@ -170,9 +172,14 @@ def save_comparison(
     if psd_names:
         for names, freqs, psd, label in psd_curves:
             positions = [names.index(name) for name in psd_names]
+            before_curve = label == "处理前"
             axes[1].plot(
                 freqs, 10 * np.log10(np.maximum(psd[positions].mean(axis=0), 1e-30)),
-                label=label, linewidth=0.9,
+                label=label,
+                color="#64748B" if before_curve else "#EA580C",
+                alpha=0.75 if before_curve else 0.95,
+                linewidth=1.1 if before_curve else 1.0,
+                zorder=1 if before_curve else 2,
             )
         excluded_psd = len(common) - len(psd_names)
         note = f"；{excluded_psd} 个坏道未参与" if excluded_psd else ""

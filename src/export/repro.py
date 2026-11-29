@@ -20,6 +20,7 @@ from typing import Any
 import yaml
 
 from core.step_record import StepRecord, Timer, software_versions
+from reading.companions import find_bdf_event_file
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 LOCK_PATH = PROJECT_ROOT / "requirements.lock.txt"
@@ -58,7 +59,7 @@ def _public_records() -> dict[str, dict]:
 
 
 def _companion_paths(source: Path) -> list[Path]:
-    """多文件格式的伴随数据：SET→FDT，BrainVision→EEG/VM RK。"""
+    """多文件格式的伴随数据：SET→FDT，BrainVision→EEG/VM RK，BDF→evt.bdf。"""
     suffix = source.suffix.lower()
     candidates: list[Path] = []
     if suffix == ".set":
@@ -67,6 +68,10 @@ def _companion_paths(source: Path) -> list[Path]:
         candidates = [source.with_suffix(".eeg"), source.with_suffix(".vmrk")]
     elif suffix == ".eeg":
         candidates = [source.with_suffix(".vhdr"), source.with_suffix(".vmrk")]
+    elif suffix == ".bdf":
+        event = find_bdf_event_file(source)
+        if event is not None:
+            candidates = [event]
     return [path for path in candidates if path.is_file() and path != source]
 
 

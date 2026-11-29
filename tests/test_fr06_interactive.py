@@ -6,6 +6,7 @@ import base64
 
 import mne
 import numpy as np
+import pytest
 
 from core.pipeline import capture_step_raws
 from reading.loader import eeg_names
@@ -90,6 +91,9 @@ def test_fr06_interactive_component_contract_and_no_external_assets():
         "overlay", "difference", "dual", "before", "after", "5 s", "30 s",
         "0.10×", "256.00×", "逐通道自适应", "统一刻度", "ctx.clip",
         "drawDifference", "eeg-wave-scale", "overlay-offset", "微偏移", "24 通道",
+        "beforeDash", "windowDc", "windowCenter", "is_flat", "#38BDF8",
+        "#F59E0B", "处理前（底层）", "处理后（顶层）", "窗口去直流", "处理前虚线",
+        "(平坦)",
     ):
         assert token in html, token
     assert "https://" not in html.lower()
@@ -114,6 +118,47 @@ def test_fr06_interactive_dc_removal_and_difference_metadata():
     encoded = _decode(payload["before"]).reshape(2, payload["n_buckets"], 2)
     # 去直流后每通道 min/max 的中位应接近 0，而不是整段被 1000/500 µV 偏置顶住。
     assert np.abs(encoded.mean(axis=(1, 2))).max() < 10
+
+
+def test_fr06_interactive_robust_quantization_all_nonflat_channels():
+    sfreq = 100.0
+    t = np.arange(int(sfreq * 10)) / sfreq
+    base = np.sin(2 * np.pi * 5 * t)
+    data_before = np.vstack([
+        1000.0 + base + 1000.0 * (t == 5.0),
+        0.8 * base,
+        np.zeros_like(t),
+        2.0 * base + 0.05 * np.sin(2 * np.pi * 1 * t),
+    ])
+    data_after = np.vstack([
+        0.5 * base,
+        0.4 * base,
+        np.zeros_like(t),
+        base,
+    ])
+    before = _raw(["A", "B", "C", "D"], data_before)
+    after = _raw(["A", "B", "C", "D"], data_after)
+    payload = build_payload(before, after, "S04_bandpass", buckets_per_second=60)
+    assert payload is not None
+    assert payload["is_flat"] == [False, False, True, False]
+    assert payload["is_flat"][2] is True
+    encoded = _decode(payload["before"]).reshape(4, payload["n_buckets"], 2)
+    assert np.all(encoded[2] == 0)
+    for channel in (0, 1, 3):
+        assert np.count_nonzero(encoded[channel]) > 0
+        assert payload["scales"][channel] > 0
+        assert payload["robust_scales"][channel] > 0
+        span = np.abs(encoded[channel]) / 32767 * payload["scales"][channel]
+        span = span / payload["robust_scales"][channel]
+        assert np.percentile(span, 95) > 0.1
+    non_flat = [
+        payload["robust_scales"][channel]
+        for channel, flat in enumerate(payload["is_flat"]) if not flat
+    ]
+    assert payload["global_robust"] == pytest.approx(float(np.median(non_flat)))
+    html = component_html(payload)
+    assert "state.gain" in html
+    assert "is_flat" in html and "windowCenter" in html
 
 
 def test_fr06_interactive_payload_estimate_62x440():

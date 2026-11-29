@@ -22,6 +22,7 @@ healthcheck:
   min_channels: 4         # 占位，未校准
 
 preprocess:
+  drop_channels: []        # 用户手动剔除的原始通道名；空列表时默认行为与既有结果完全一致
   notch:
     enabled: true
     freqs: [50.0]         # 占位；可切 [60.0]

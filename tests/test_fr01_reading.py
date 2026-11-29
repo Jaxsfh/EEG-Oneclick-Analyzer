@@ -5,8 +5,11 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import zipfile
+from copy import deepcopy
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import mne
@@ -19,7 +22,9 @@ from core.pipeline import run_pipeline
 from export.report import build_report
 from export.repro import build_bundle
 from interpret.engine import interpret
-from reading.loader import InputError, load
+from preprocess.filters import ParamError
+from reading.loader import InputError, load, read_channel_names
+from ui.view import select_upload_entry
 
 pytestmark = pytest.mark.requires_data
 APP = Path(__file__).resolve().parents[1] / "src" / "ui" / "app.py"
@@ -136,6 +141,48 @@ def _status_bdf(path: Path) -> Path:
     return path
 
 
+def _neuracle_bdf_pair(
+    directory: Path,
+    *,
+    shift_s: float = 0.0,
+    duration_s: float = 120.0,
+    sfreq: float = 100.0,
+) -> tuple[Path, Path, int]:
+    """最小 Neuracle 风格双 BDF：data.bdf 无事件，evt.bdf 含 60 个标注。"""
+    names = ["F3", "F4", "C3", "C4", "P3", "P4", "O1", "O2"]
+    info = mne.create_info(names, sfreq, "eeg")
+    main = mne.io.RawArray(
+        np.random.default_rng(20261129).normal(
+            size=(len(names), int(sfreq * duration_s))
+        ) * 1e-6,
+        info,
+        verbose="ERROR",
+    )
+    t0 = datetime(2026, 3, 4, 5, 6, 7, tzinfo=timezone.utc)
+    main.set_meas_date(t0)
+    data_path = directory / "data.bdf"
+    mne.export.export_raw(data_path, main, fmt="bdf", overwrite=True, verbose="ERROR")
+
+    event = mne.io.RawArray(
+        np.zeros((2, int(sfreq * duration_s))),
+        mne.create_info(names[:2], sfreq, "eeg"),
+        verbose="ERROR",
+    )
+    event_time = t0 + timedelta(seconds=shift_s)
+    event.set_meas_date(event_time)
+    onsets = [1.0 + 2.0 * index for index in range(60)]
+    descriptions = ["T1" if index % 2 == 0 else "T2" for index in range(60)]
+    event.set_annotations(mne.Annotations(
+        onset=onsets,
+        duration=[0.0] * len(onsets),
+        description=descriptions,
+        orig_time=event_time,
+    ))
+    event_path = directory / "evt.bdf"
+    mne.export.export_raw(event_path, event, fmt="bdf", overwrite=True, verbose="ERROR")
+    return data_path, event_path, len(onsets)
+
+
 @pytest.mark.parametrize("key", ["bdf", "vhdr", "raw_fif", "epochs_fif"])
 def test_fr01_extended_formats_full_flow(format_fixtures, tmp_path, default_config, key):
     path = format_fixtures[key]
@@ -183,6 +230,148 @@ def test_fr01_bdf_status_channel_events(tmp_path, default_config):
     assert meta["n_events"] > 0
     assert meta["event_source"].startswith("刺激通道")
     assert "刺激通道" in record.reason
+
+
+def test_fr01_neuracle_bdf_pair_upload_and_merge(tmp_path, default_config):
+    data, event, count = _neuracle_bdf_pair(tmp_path)
+    assert select_upload_entry([data, event]) == data
+    with pytest.raises(InputError) as excinfo:
+        select_upload_entry([event])
+    assert "检测到事件文件 evt.bdf" in str(excinfo.value)
+    assert "data.bdf" in str(excinfo.value)
+
+    loaded, meta, record = load(data, default_config)
+    assert meta["event_file"] == "evt.bdf"
+    assert meta["event_file_events"] == count
+    assert meta["n_events"] == count
+    assert meta["event_shift_s"] == 0.0
+    assert record.params["event_file"] == "evt.bdf"
+    assert record.params["event_file_events"] == count
+    assert "evt.bdf" in record.reason and f"{count} 个事件" in record.reason
+    assert len(loaded.annotations) == count
+
+    _, explicit_meta, _ = load(data, default_config, event_path=event)
+    assert explicit_meta["event_file"] == "evt.bdf"
+    assert explicit_meta["event_file_events"] == count
+
+
+def test_fr01_neuracle_bdf_event_time_alignment(tmp_path, default_config):
+    data, event, count = _neuracle_bdf_pair(tmp_path, shift_s=10.0)
+    loaded, meta, record = load(data, default_config, event_path=event)
+    assert meta["event_shift_s"] == 10.0
+    assert meta["n_events"] == count - 5
+    onsets = sorted(float(value) for value in loaded.annotations.onset)
+    assert onsets[0] == pytest.approx(11.0)
+    assert onsets[1] == pytest.approx(13.0)
+    assert "时间偏移 +10.000 s" in record.reason
+
+
+def test_fr01_neuracle_bdf_full_flow_report_bundle(tmp_path, default_config):
+    data, event, count = _neuracle_bdf_pair(tmp_path)
+    result = run_pipeline(data, default_config, figures_dir=tmp_path / "figures")
+    assert not any(record.status == "failed" for record in result.records)
+    s01 = result.record("S01_read")
+    assert s01.params["event_file"] == "evt.bdf"
+    assert s01.params["event_file_events"] == count
+    assert result.analysis.get("erp")
+    assert result.record("S13_erp").status in ("ok", "degraded")
+
+    items = interpret(result, default_config)
+    assert items
+    bundle = build_report(result, default_config, interpretations=items)
+    assert bundle.html
+    repro = build_bundle(
+        result, data, tmp_path / "neuracle_repro.zip", records=bundle.records
+    )
+    assert repro.path.is_file()
+    with zipfile.ZipFile(repro.path) as archive:
+        manifest = json.loads(archive.read("manifest.json"))
+    companions = {item["name"]: item for item in manifest["input"]["companions"]}
+    assert "evt.bdf" in companions
+    assert companions["evt.bdf"]["sha256"] == hashlib.sha256(
+        event.read_bytes()
+    ).hexdigest()
+    assert companions["evt.bdf"]["size_bytes"] == event.stat().st_size
+
+
+def test_fr01_drop_channels_applied_missing_and_report(
+    make_synthetic_raw, tmp_path, default_config
+):
+    raw = make_synthetic_raw(n_channels=8)
+    path = tmp_path / "drop_channels.edf"
+    mne.export.export_raw(path, raw, fmt="edf", overwrite=True, verbose="ERROR")
+    config = deepcopy(default_config)
+    config["preprocess"]["drop_channels"] = ["C3", "NOT_A_CHANNEL"]
+
+    assert read_channel_names(path, config) == raw.ch_names
+    result = run_pipeline(path, config)
+    assert result.meta["n_channels"] == 7
+    assert result.meta["drop_channels_applied"] == ["C3"]
+    assert result.meta["drop_channels_missing"] == ["NOT_A_CHANNEL"]
+    record = result.record("S01_read")
+    assert record.params["drop_channels_applied"] == ["C3"]
+    assert record.params["drop_channels_missing"] == ["NOT_A_CHANNEL"]
+    assert record.metrics_after["n_channels_before_drop"] == 8
+    assert record.metrics_after["n_dropped_channels"] == 1
+    assert "用户手动剔除电极" in record.reason
+    assert "未在数据中找到的忽略项" in record.reason
+
+    bundle = build_report(result, config)
+    assert "用户手动剔除电极" in bundle.html
+    assert "C3" in bundle.html and "NOT_A_CHANNEL" in bundle.html
+    repro = build_bundle(
+        result, path, tmp_path / "drop_channels_repro.zip", records=bundle.records
+    )
+    with zipfile.ZipFile(repro.path) as archive:
+        config_yaml = archive.read("config.yaml").decode("utf-8")
+    assert "drop_channels" in config_yaml
+    assert "C3" in config_yaml and "NOT_A_CHANNEL" in config_yaml
+
+
+def test_fr01_drop_channels_too_few_raises(
+    make_synthetic_raw, tmp_path, default_config
+):
+    raw = make_synthetic_raw(n_channels=8)
+    path = tmp_path / "too_few.edf"
+    mne.export.export_raw(path, raw, fmt="edf", overwrite=True, verbose="ERROR")
+    config = deepcopy(default_config)
+    config["preprocess"]["drop_channels"] = [
+        "F3", "F4", "C3", "C4", "P3", "P4", "O1",
+    ]
+    with pytest.raises(ParamError) as excinfo:
+        load(path, config)
+    message = str(excinfo.value)
+    assert "不足 2 个" in message
+    assert "至少保留 2 个 EEG 通道" in message
+
+
+def test_fr01_drop_channels_empty_is_noop(
+    make_synthetic_raw, tmp_path, default_config
+):
+    raw = make_synthetic_raw(n_channels=8)
+    path = tmp_path / "no_drop.edf"
+    mne.export.export_raw(path, raw, fmt="edf", overwrite=True, verbose="ERROR")
+    data, meta, record = load(path, default_config)
+    assert data.ch_names == raw.ch_names
+    assert "drop_channels_requested" not in meta
+    assert "drop_channels_applied" not in record.params
+    assert "drop_channels_missing" not in record.metrics_after
+
+
+def test_fr01_drop_channels_missing_is_ignored(
+    make_synthetic_raw, tmp_path, default_config
+):
+    raw = make_synthetic_raw(n_channels=8)
+    path = tmp_path / "missing_drop.edf"
+    mne.export.export_raw(path, raw, fmt="edf", overwrite=True, verbose="ERROR")
+    config = deepcopy(default_config)
+    config["preprocess"]["drop_channels"] = ["NOT_A_CHANNEL"]
+    data, meta, record = load(path, config)
+    assert data.ch_names == raw.ch_names
+    assert meta["drop_channels_applied"] == []
+    assert meta["drop_channels_missing"] == ["NOT_A_CHANNEL"]
+    assert "未在数据中找到的忽略项" in record.reason
+    assert record.metrics_after["n_dropped_channels"] == 0
 
 
 def test_fr01_brainvision_companions_in_manifest(
@@ -245,4 +434,5 @@ def test_fr01_streamlit_brainvision_multiupload(format_fixtures):
     assert not app.error
     assert "体检概览" in [item.value for item in app.subheader]
     labels = {button.label for button in app.download_button}
-    assert {"下载 HTML 报告", "下载 PDF 报告", "下载复现包"} <= labels
+    assert {"下载 HTML 报告", "下载复现包 (.zip)"} <= labels
+    assert "下载 PDF 报告" not in labels

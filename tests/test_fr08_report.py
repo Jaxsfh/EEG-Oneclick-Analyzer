@@ -1,20 +1,13 @@
-"""FR-08 HTML 报告与 PDF 导出。规范：01-requirements.md FR-08、05-ui-report.md 第 2 节。"""
+"""FR-08 HTML 报告与浏览器打印。规范：01-requirements.md FR-08、05-ui-report.md 第 2 节。"""
 
 from __future__ import annotations
 
 from copy import deepcopy
 
 import pytest
-from pypdf import PdfReader
 
 from core.pipeline import run_pipeline
-from export.report import (
-    ReportError,
-    build_report,
-    export_pdf,
-    resolve_pdf_fonts,
-    write_report,
-)
+from export.report import ReportError, build_report, write_report
 from interpret_helpers import override_analysis, override_metric, override_record
 
 SECTIONS = (
@@ -310,62 +303,26 @@ def test_fr08_limitations_section_present(report_pipeline, default_config):
     assert any(item["rule_id"] == "R-LIM-01" for item in bundle.context["limitations"])
 
 
-def test_fr08_pdf_export(report_pipeline, default_config, tmp_path):
+def test_fr08_html_print_layout(report_pipeline, default_config, tmp_path):
+    """HTML 报告提供打印/另存为 PDF，后端 PDF 已移除。"""
     bundle = build_report(report_pipeline, default_config)
     html_path = write_report(bundle, tmp_path / "report.html")
-    assert html_path.exists()
-    pdf_path = export_pdf(bundle.html, tmp_path / "report.pdf")
-    assert pdf_path.exists()
-    assert pdf_path.read_bytes()[:5] == b"%PDF-"
-    assert pdf_path.stat().st_size > 1000
-    font_names, text = _embedded_fonts_and_text(pdf_path)
-    assert font_names, "报告 PDF 未嵌入 CJK 字体"
-    assert "■" not in text and "□" not in text
-    assert "一键分析报告" in text
-    assert "图片可点击全屏放大" not in text
-    assert "灯箱支持" not in text
-
-
-def _embedded_fonts_and_text(pdf_path):
-    reader = PdfReader(str(pdf_path))
-    font_names: set[str] = set()
-    text_parts: list[str] = []
-    for page in reader.pages:
-        text_parts.append(page.extract_text() or "")
-        resources = page.get("/Resources") or {}
-        for item in (resources.get("/Font") or {}).values():
-            font = item.get_object()
-            descriptor = font.get("/FontDescriptor")
-            if descriptor is None:
-                continue
-            descriptor = descriptor.get_object()
-            if descriptor.get("/FontFile2") or descriptor.get("/FontFile3"):
-                font_names.add(str(font.get("/BaseFont")))
-    return font_names, "\n".join(text_parts)
-
-
-def test_fr08_pdf_cjk_font_embedded_and_symbols(tmp_path):
-    """PDF 必须内嵌 CJK TrueType 字体，中文粗体与 µ²≤≥− 不得回退成方块。"""
-    fonts = resolve_pdf_fonts()
-    assert fonts.normal.is_file()
-    assert fonts.bold.is_file()
-    html = (
-        "<html><head><meta charset='utf-8'><title>字体检查</title></head>"
-        "<body><h1>中文粗体标题</h1>"
-        "<p>µV² ≤ ≥ − αβ 脑电报告质量评级</p>"
-        "<table><tr><th>表头中文</th></tr><tr><td>数据</td></tr></table>"
-        "</body></html>"
-    )
-    pdf_path = export_pdf(html, tmp_path / "font_probe.pdf")
-    font_names, text = _embedded_fonts_and_text(pdf_path)
-    assert font_names, "PDF 未嵌入任何 TrueType 字体"
-    assert "中文粗体标题" in text
-    for token in ("µV²", "≤", "≥", "−", "表头中文"):
-        assert token in text, token
-    assert "\x00" not in text
-    assert "■" not in text and "□" not in text
-    if fonts.normal != fonts.bold:
-        assert len(font_names) >= 2
+    html = html_path.read_text(encoding="utf-8")
+    assert 'class="report-toolbar no-print"' in html
+    assert "打印 / 另存为 PDF" in html
+    assert "window.printReport" in html and "window.print()" in html
+    assert "beforeprint" in html and "afterprint" in html
+    assert "item.open = true" in html
+    assert "@page" in html and "size: A4" in html
+    assert "@media print" in html
+    assert "table-layout: fixed" in html
+    assert "overflow-wrap: anywhere" in html
+    assert "table-header-group" in html
+    assert "break-inside: avoid" in html
+    assert ".no-print" in html
+    assert "图片可点击全屏放大" in html
+    assert "下载 PDF 报告" not in html
+    assert "export_pdf" not in html
 
 
 def test_fr08_report_without_erp_section_noted(report_pipeline, default_config):

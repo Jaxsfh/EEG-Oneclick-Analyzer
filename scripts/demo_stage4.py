@@ -1,4 +1,4 @@
-"""阶段 4 演示：EDF/SET 示例报告、无事件路径报告与一个复现包示例。
+"""阶段 4 演示：EDF/SET 示例 HTML 报告、无事件路径报告与一个复现包示例。
 
 产物写入 outputs/demo/stage4/（运行产物，不入库）。用法：
 .venv/Scripts/python.exe scripts/demo_stage4.py
@@ -19,7 +19,7 @@ import mne  # noqa: E402
 
 from core.config import load_config  # noqa: E402
 from core.pipeline import run_pipeline  # noqa: E402
-from export.report import build_report, export_pdf, write_report  # noqa: E402
+from export.report import build_report, write_report  # noqa: E402
 from export.repro import build_bundle  # noqa: E402
 from reading.loader import load  # noqa: E402
 
@@ -35,7 +35,6 @@ def _run_case(label: str, path: Path, config: dict, with_bundle: bool = False) -
     result = run_pipeline(path, config, figures_dir=OUTPUT / f"figures_{label}")
     bundle = build_report(result, config)
     html_path = write_report(bundle, OUTPUT / f"{label}_report.html")
-    pdf_path = export_pdf(bundle.html, OUTPUT / f"{label}_report.pdf")
     zip_path = None
     if with_bundle:
         zip_bundle = build_bundle(
@@ -56,7 +55,6 @@ def _run_case(label: str, path: Path, config: dict, with_bundle: bool = False) -
         "s11_status": result.record("S11_epoch").status,
         "s13_status": result.record("S13_erp").status,
         "html_bytes": html_path.stat().st_size,
-        "pdf_bytes": pdf_path.stat().st_size,
         "bundle_bytes": zip_path.stat().st_size if zip_path else None,
         "elapsed_s": round(elapsed, 2),
     }
@@ -77,6 +75,8 @@ def main() -> int:
     mne.set_log_level("ERROR")
     config = load_config()
     OUTPUT.mkdir(parents=True, exist_ok=True)
+    for stale in OUTPUT.glob("*.pdf"):
+        stale.unlink()
     summaries = []
     for index, (label, path) in enumerate(DATASETS.items()):
         if not path.exists():
