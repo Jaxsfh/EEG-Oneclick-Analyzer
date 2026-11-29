@@ -118,7 +118,7 @@ def _render_sidebar() -> tuple[bool, float, float]:
             """,
             unsafe_allow_html=True,
         )
-        st.caption("v1.0.0 · 本地临时目录处理")
+        st.caption("v1.1.0 · 本地临时目录处理")
     return bool(show_background), float(card_alpha), float(scrim_alpha)
 
 
@@ -519,7 +519,7 @@ def main() -> None:
         '<p class="eeg-hero-sub">'
         "上传 EDF / SET 等脑电文件，一键完成预处理、频谱与 ERP 分析，"
         "导出带解读的报告和可复现包。全程在本机临时目录处理，"
-        '<span class="eeg-version-chip">v1.0.0 · S01–S17 审计链</span>'
+        '<span class="eeg-version-chip">v1.1.0 · S01–S17 审计链</span>'
         "</p>",
         unsafe_allow_html=True,
     )

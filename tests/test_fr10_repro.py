@@ -146,7 +146,7 @@ def test_fr10_manifest_software_identity(repro_setup):
     _, bundle, _ = repro_setup
     with zipfile.ZipFile(bundle) as archive:
         software = json.loads(archive.read("manifest.json"))["software"]
-    assert software["project_version"] == "0.0.0"
+    assert software["project_version"] == "1.1.0"
     assert software["git_commit"] == "unknown" or re.fullmatch(
         r"[0-9a-f]{40}", software["git_commit"]
     )

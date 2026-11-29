@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "eeg-oneclick-assistant"
-version = "0.0.0"
+version = "1.1.0"
 description = "EEG 一键分析助手：上传 EDF/SET，一键完成预处理、频谱与 ERP 分析，导出带解读的报告与可复现包"
 requires-python = ">=3.10"
 # 运行依赖由 requirements.lock.txt 锁定（见 requirements.in），此处不重复声明以免两处漂移
